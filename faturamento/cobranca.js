@@ -1701,6 +1701,13 @@
   elements.categoryForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const data = new FormData(elements.categoryForm);
+    const cnpj = String(data.get('cnpj') || '').replace(/\D/g, '');
+    const existing = state.categories.find((category) => category.cnpj === cnpj);
+    if (existing) {
+      setMessage(`O CNPJ ${formatCnpj(cnpj)} já pertence à empresa ${existing.name}. Edite o cadastro existente.`, 'warning');
+      elements.categoryForm.elements.cnpj.focus();
+      return;
+    }
     setLoading(true);
     try {
       const result = await requestJson(endpoint('categories'), {

@@ -223,6 +223,20 @@ const saveCategory = async (input, command = redisCommand) => {
   return category;
 };
 
+const createCategory = async (input, command = redisCommand) => {
+  await ensureCategorySchema(command);
+  const category = normalizedCategory(input);
+  const created = Number(await command(
+    'HSETNX', KEYS.categories, category.cnpj, JSON.stringify(category)
+  ));
+  if (created !== 1) {
+    throw Object.assign(new Error('Este CNPJ já está cadastrado. Edite a empresa existente.'), {
+      statusCode: 409
+    });
+  }
+  return category;
+};
+
 const deleteCategory = async (cnpj, command = redisCommand) => {
   await ensureContactSeed(command);
   return Number(await command('HDEL', KEYS.categories, requiredCnpj(cnpj))) > 0;
@@ -921,6 +935,7 @@ module.exports = {
   listCategories,
   getCategory,
   saveCategory,
+  createCategory,
   deleteCategory,
   saveContact,
   mergeContacts,
