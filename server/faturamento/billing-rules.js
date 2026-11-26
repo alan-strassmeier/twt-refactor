@@ -2,6 +2,7 @@ const TWT_ISSUER_CNPJ = '09123137000108';
 const DSL_ISSUER_CNPJ = '97434690000129';
 const BANK_SLIP_CREATION_START_DATE = '2026-09-16';
 const TWT_BILLING_START_DATE = BANK_SLIP_CREATION_START_DATE;
+const TWT_ITAU_CUTOVER_DATE = '2026-12-01';
 const AUTOMATIC_BILLING_START_DATE = TWT_BILLING_START_DATE;
 const BANK_SLIP_CREATION_BLOCKED_CODE = 'BANK_SLIP_CREATION_BEFORE_CUTOFF';
 
@@ -67,8 +68,14 @@ const isBankSlipCreationEligible = ({ issuedAt = '' } = {}) => (
   normalizedDateOnly(issuedAt) >= BANK_SLIP_CREATION_START_DATE
 );
 
-const bankSlipBankForIssuer = (value) => {
-  if (isTwtIssuer(value)) return BILLING_BANKS.bradesco;
+const bankSlipBankForIssuer = (value, issuedAt = '', env = process.env) => {
+  if (isTwtIssuer(value)) {
+    const enabled = ['1', 'true', 'yes', 'sim'].includes(
+      String(env.ITAU_TWT_ENABLED || '').trim().toLowerCase()
+    );
+    return enabled && normalizedDateOnly(issuedAt) >= TWT_ITAU_CUTOVER_DATE
+      ? BILLING_BANKS.itau : BILLING_BANKS.bradesco;
+  }
   if (isDslIssuer(value)) return BILLING_BANKS.itau;
   return null;
 };
@@ -79,6 +86,7 @@ module.exports = {
   BANK_SLIP_CREATION_START_DATE,
   BANK_SLIP_CREATION_BLOCKED_CODE,
   TWT_BILLING_START_DATE,
+  TWT_ITAU_CUTOVER_DATE,
   AUTOMATIC_BILLING_START_DATE,
   BILLING_BANKS,
   BILLING_METHODS,
