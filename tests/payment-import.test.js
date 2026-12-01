@@ -10,6 +10,7 @@ const {
 const {
   isWhiteMartinsCategory,
   analyzePaymentImport,
+  checkPaymentImportInvoice,
   approveCandidate
 } = require('../server/faturamento/payment-import');
 
@@ -84,6 +85,52 @@ test('escopo da importação aceita apenas categoria identificada como White Mar
     name: 'BAU WHITE MARTINS GASES',
     whiteMartins: false
   }), false);
+});
+
+test('análise gradual preserva aptas e repete somente consultas com erro', async () => {
+  const group = { match: { invoiceId: '12001', clientCnpj: '35820448006339', transportReferences: ['15001'] },
+    rows: [{ row: 2, cteNumber: '15001', paymentDate: '2026-12-01', amount: 100 }] };
+  const record = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', expiresAt: '2099-12-01T00:00:00Z', summary: {},
+    candidates: [{ invoiceId: '12000', status: 'ready', eligible: true, importedAmount: 50 },
+      { invoiceId: '12001', clientCnpj: group.match.clientCnpj, status: 'analysis_pending', eligible: false, analysisGroup: group }] };
+  let fail = true;
+  const queried = [];
+  const dependencies = { getImport: async () => record, saveImport: async () => {},
+    fetchInvoices: async ({ id }) => {
+      queried.push(id);
+      if (fail) throw Object.assign(new Error('limite'), { statusCode: 429 });
+      return { invoices: [{ id, internalId: 123, status: 0, balance: 100, clientDocument: group.match.clientCnpj }] };
+    } };
+  const input = { importId: record.id, invoiceId: '12001' };
+  await checkPaymentImportInvoice(input, dependencies);
+  assert.equal(record.candidates[0].status, 'ready');
+  assert.equal(record.candidates[1].status, 'analysis_error');
+  assert.equal(record.candidates[1].eligible, false);
+  assert.match(record.candidates[1].reason, /429/);
+  fail = false;
+  await checkPaymentImportInvoice(input, dependencies);
+  assert.equal(record.candidates[1].status, 'ready');
+  assert.equal(record.summary.eligibleAmount, 150);
+  await checkPaymentImportInvoice(input, dependencies);
+  assert.deepEqual(queried, ['12001', '12001']);
+});
+
+test('análise inicial salva a fila sem consultar o financeiro ou executar baixas', async () => {
+  let saved;
+  const record = await analyzePaymentImport({ filename: 'pagamentos.xlsx', deferChecks: true }, {
+    parseXlsx: () => ({ rows: [{ row: 2, cteNumber: '15001', reference: '15001-0',
+      paymentDate: '2026-12-01', amount: 100 }], errors: [] }),
+    listCategories: async () => [{ cnpj: '35820448006339', whiteMartins: true }],
+    findMatches: async () => [{ reference: '15001', invoiceId: '12001',
+      clientCnpj: '35820448006339', transportReferences: ['15001'] }],
+    fetchInvoices: async () => { throw new Error('Não deve consultar nesta etapa'); },
+    liquidate: async () => { throw new Error('Não deve liquidar durante análise'); },
+    saveImport: async (value) => { saved = value; }
+  });
+  assert.equal(saved.id, record.id);
+  assert.equal(record.candidates[0].status, 'analysis_pending');
+  assert.equal(record.candidates[0].eligible, false);
+  assert.equal(record.summary.eligibleInvoices, 0);
 });
 
 test('análise usa Vencimento como data de pagamento e ignora diferença para o vencimento da fatura', async () => {
