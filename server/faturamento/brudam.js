@@ -1,4 +1,6 @@
 const BASE_URL = String(process.env.BRUDAM_API_URL || 'https://twt.brudam.com.br/api/v1').replace(/\/$/, '');
+const { createRequestPacer, singleFlight } = require('./brudam-request-control');
+const paceRequest = createRequestPacer();
 const REQUEST_TIMEOUT_MS = 20000;
 const COMPANY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const COMPANY_LOOKUP_CONCURRENCY = 3;
@@ -20,6 +22,7 @@ const companyInvoicesCache = new Map();
 const debtorSummaryCache = new Map();
 
 const brudamRequest = async (path, options = {}) => {
+  await paceRequest();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -46,7 +49,7 @@ const tokenExpiration = (token) => {
   }
 };
 
-const getAccessToken = async (forceRefresh = false) => {
+const getAccessToken = singleFlight(async (forceRefresh = false) => {
   if (!forceRefresh && cachedToken && Date.now() < cachedTokenExpiresAt - 30000) return cachedToken;
   const usuario = String(process.env.BRUDAM_API_USER || '');
   const senha = String(process.env.BRUDAM_API_PASSWORD || '');
@@ -61,12 +64,15 @@ const getAccessToken = async (forceRefresh = false) => {
   });
   const token = payload?.data?.access_key;
   if (!response.ok || typeof token !== 'string' || !token) {
-    throw Object.assign(new Error(payload?.message || 'Falha de autenticação na Brudam.'), { statusCode: 502 });
+    const limited = response.status === 429 || /limite de requisições/i.test(payload?.message || '');
+    throw Object.assign(new Error(payload?.message || 'Falha de autenticação na Brudam.'), {
+      statusCode: limited ? 429 : 502, upstreamStatus: response.status, expose: limited
+    });
   }
   cachedToken = token;
   cachedTokenExpiresAt = tokenExpiration(token);
   return token;
-};
+});
 
 const authenticatedRequest = async (path, options = {}) => {
   let token = await getAccessToken();
@@ -80,9 +86,12 @@ const authenticatedRequest = async (path, options = {}) => {
   });
   if (result.response.status !== 401) return result;
 
-  cachedToken = '';
-  cachedTokenExpiresAt = 0;
-  token = await getAccessToken(true);
+  // Outra chamada pode já ter renovado o token enquanto esta aguardava o 401.
+  if (cachedToken === token) {
+    cachedToken = '';
+    cachedTokenExpiresAt = 0;
+  }
+  token = await getAccessToken();
   return brudamRequest(path, {
     ...options,
     headers: {

@@ -76,6 +76,7 @@
     paymentRejectedSummary: document.getElementById('paymentRejectedSummary'),
     paymentRejectedRows: document.getElementById('paymentRejectedRows'),
     approveAllPayments: document.getElementById('approveAllPayments'),
+    retryPaymentChecks: document.getElementById('retryPaymentChecks'),
     categoryDeleteModal: document.getElementById('categoryDeleteModal'),
     categoryDeleteBackdrop: document.getElementById('categoryDeleteBackdrop'),
     categoryDeleteDescription: document.getElementById('categoryDeleteDescription'),
@@ -1281,6 +1282,8 @@
   };
 
   const paymentStatus = (candidate) => {
+    if (candidate.status === 'analysis_pending') return ['Aguardando consulta', 'review'];
+    if (candidate.status === 'analysis_error') return ['Falha na consulta', 'error'];
     if (candidate.status === 'liquidated') return ['Liquidada', 'delivered'];
     if (candidate.status === 'already_settled') return ['Já estava liquidada', 'delivered'];
     if (candidate.status === 'error') return ['Falha na aprovação', 'error'];
@@ -1303,6 +1306,9 @@
     elements.approveAllPayments.disabled = state.loading || Number(summary.eligibleInvoices || 0) === 0;
 
     const candidates = Array.isArray(record.candidates) ? record.candidates : [];
+    const pendingChecks = candidates.filter((item) => ['analysis_pending', 'analysis_error'].includes(item.status));
+    elements.retryPaymentChecks.hidden = pendingChecks.length === 0;
+    elements.retryPaymentChecks.disabled = state.loading;
     const rows = candidates.map((candidate) => {
       const row = document.createElement('tr');
       appendInvoiceNavigationCell(row, candidate.invoiceId);
@@ -1358,6 +1364,30 @@
     reader.addEventListener('error', () => reject(new Error('Não foi possível ler o arquivo selecionado.')));
     reader.readAsDataURL(file);
   });
+
+  const checkPaymentInvoices = async () => {
+    const record = state.paymentImport;
+    if (!record?.id) return;
+    const ids = record.candidates.filter((item) => ['analysis_pending', 'analysis_error'].includes(item.status))
+      .map((item) => item.invoiceId);
+    for (let index = 0; index < ids.length; index += 1) {
+      setMessage(`Conferindo faturas na Brudam: ${index + 1}/${ids.length}. Resultados anteriores preservados…`);
+      try {
+        const result = await requestJson(endpoint('payment-import'), {
+          method: 'POST', body: JSON.stringify({ action: 'check', importId: record.id, invoiceId: ids[index] })
+        });
+        renderPaymentImport(result.import);
+      } catch (error) {
+        // Até numa falha do gateway, o ID da importação permanece para retomar.
+        setMessage(`${error.message} A análise já recebida foi mantida. Use “Tentar consultas pendentes”.`, 'error');
+        return;
+      }
+      if (index + 1 < ids.length) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const remaining = state.paymentImport.candidates.filter((item) => ['analysis_pending', 'analysis_error'].includes(item.status)).length;
+    setMessage(`${state.paymentImport.summary.eligibleInvoices} fatura(s) apta(s) aguardam aprovação.`
+      + (remaining ? ` ${remaining} consulta(s) pendente(s); tente novamente apenas essas.` : ''), remaining ? 'warning' : 'success');
+  };
 
   async function approvePayments(invoiceIds = null) {
     const record = state.paymentImport;
@@ -1686,7 +1716,7 @@
           })
         });
         renderPaymentImport(result.import);
-        setMessage(result.message || 'Planilha analisada.', 'success');
+        await checkPaymentInvoices();
       } catch (error) {
         renderPaymentImport(null);
         setMessage(error.message, 'error');
@@ -1696,6 +1726,16 @@
       }
     });
     elements.approveAllPayments.addEventListener('click', () => approvePayments());
+    elements.retryPaymentChecks.addEventListener('click', async () => {
+      if (state.loading) return;
+      setLoading(true);
+      renderPaymentImport(state.paymentImport);
+      try { await checkPaymentInvoices(); }
+      finally {
+        setLoading(false);
+        renderPaymentImport(state.paymentImport);
+      }
+    });
   }
 
   elements.categoryForm.addEventListener('submit', async (event) => {

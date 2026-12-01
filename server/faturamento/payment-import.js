@@ -7,7 +7,7 @@ const liquidationLog = require('./liquidation-log');
 const { DSL_TED_DOC_LIQUIDATION } = require('./billing-rules');
 
 const APPROVAL_EVENTS = ['initial', 'reminder', 'overdue'];
-const FETCH_CONCURRENCY = 4;
+const FETCH_CONCURRENCY = 1;
 
 const digits = (value) => String(value || '').replace(/\D/g, '');
 const cents = (value) => Math.round(Number(value || 0) * 100);
@@ -159,9 +159,12 @@ const analyzePaymentImport = async (input, dependencies = {}) => {
   });
 
   const groupList = [...groups.values()];
-  const invoices = await mapWithConcurrency(groupList, FETCH_CONCURRENCY, (group) =>
+  const invoices = input.deferChecks ? [] : await mapWithConcurrency(groupList, FETCH_CONCURRENCY, (group) =>
     exactInvoice(group.match.invoiceId, group.match.clientCnpj, dependencies.fetchInvoices || fetchInvoices));
-  const candidates = groupList.map((group, index) => candidateFromGroup(group, invoices[index]));
+  const candidates = groupList.map((group, index) => input.deferChecks ? {
+    ...candidateFromGroup(group, null), status: 'analysis_pending', eligible: false,
+    reason: 'Aguardando consulta à Brudam.', analysisGroup: group
+  } : candidateFromGroup(group, invoices[index]));
   const createdAt = new Date().toISOString();
   const record = {
     id: randomUUID(),
@@ -186,6 +189,39 @@ const analyzePaymentImport = async (input, dependencies = {}) => {
     rejectedRows: rejectedRows.sort((left, right) => Number(left.row) - Number(right.row))
   };
   await (dependencies.saveImport || store.savePaymentImport)(record);
+  return record;
+};
+
+// Uma fatura por requisição evita que um lote inteiro ultrapasse a duração da função.
+// Falhas ficam na importação; somente a fatura explicitamente solicitada é repetida.
+const checkPaymentImportInvoice = async (input, dependencies = {}) => {
+  const record = await (dependencies.getImport || store.getPaymentImport)(input.importId);
+  if (!record || Date.parse(record.expiresAt) <= Date.now()) {
+    throw Object.assign(new Error('A importação expirou ou não foi encontrada.'), { statusCode: 404 });
+  }
+  const candidate = record.candidates.find((item) => String(item.invoiceId) === String(input.invoiceId));
+  if (!candidate) throw Object.assign(new Error('Fatura não encontrada na importação.'), { statusCode: 404 });
+  if (['analysis_pending', 'analysis_error'].includes(candidate.status) && candidate.analysisGroup) {
+    try {
+      const invoice = await exactInvoice(candidate.invoiceId, candidate.clientCnpj,
+        dependencies.fetchInvoices || fetchInvoices);
+      if (!invoice) throw new Error('A Brudam não retornou a fatura solicitada.');
+      Object.assign(candidate, candidateFromGroup(candidate.analysisGroup, invoice));
+      delete candidate.analysisGroup;
+    } catch (error) {
+      const status = Number(error.statusCode || error.upstreamStatus) || 0;
+      candidate.status = 'analysis_error';
+      candidate.eligible = false;
+      candidate.reason = status === 429
+        ? 'A Brudam limitou a consulta (HTTP 429). Tente novamente apenas as consultas pendentes.'
+        : `Não foi possível consultar esta fatura${status ? ` (HTTP ${status})` : ''}: ${String(error.message || error).slice(0, 200)}`;
+    }
+    record.summary.eligibleInvoices = record.candidates.filter((item) => item.eligible && item.status === 'ready').length;
+    record.summary.eligibleAmount = record.candidates.filter((item) => item.eligible && item.status === 'ready')
+      .reduce((sum, item) => sum + item.importedAmount, 0);
+    record.updatedAt = new Date().toISOString();
+    await (dependencies.saveImport || store.savePaymentImport)(record);
+  }
   return record;
 };
 
@@ -358,6 +394,7 @@ module.exports = {
   rowMatch,
   candidateFromGroup,
   analyzePaymentImport,
+  checkPaymentImportInvoice,
   approveCandidate,
   approvePaymentImport
 };

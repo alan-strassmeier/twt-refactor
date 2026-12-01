@@ -26,6 +26,7 @@ const {
 const { listLiquidationLog } = require('../../server/faturamento/liquidation-log');
 const {
   analyzePaymentImport,
+  checkPaymentImportInvoice,
   approvePaymentImport
 } = require('../../server/faturamento/payment-import');
 const {
@@ -506,7 +507,9 @@ const handlePaymentImport = async (req, res, query) => {
   if (!requireSameOrigin(req, res)) return;
   if (req.method === 'POST') {
     const body = await parseJsonBody(req, 3 * 1024 * 1024);
-    const record = await analyzePaymentImport(body);
+    const record = body.action === 'check'
+      ? await checkPaymentImportInvoice(body)
+      : await analyzePaymentImport({ ...body, deferChecks: true });
     sendJson(res, 200, {
       import: record,
       message: `${record.summary.eligibleInvoices} fatura(s) apta(s) aguardam aprovação.`
