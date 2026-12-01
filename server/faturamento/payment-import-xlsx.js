@@ -121,7 +121,13 @@ const dateStyleIndexesFrom = (entries) => {
   if (!source) return new Set();
   const document = parseXml(source, 'styles.xml');
   const customDates = new Set(elements(document, 'numFmt')
-    .filter((item) => /[dmy]/i.test(item.getAttribute('formatCode') || ''))
+    .filter((item) => {
+      // Moedas/locales ([$R$-1ACDCB]), cores e textos literais não são datas.
+      const format = String(item.getAttribute('formatCode') || '')
+        .replace(/"[^"]*"|\\.|_.|\*./g, '')
+        .replace(/\[[^\]]*\]/g, '');
+      return /[dmy]/i.test(format);
+    })
     .map((item) => Number(item.getAttribute('numFmtId'))));
   const builtInDates = new Set([14, 15, 16, 17, 22, 27, 30, 36, 45, 46, 47, 50, 57]);
   const cellXfs = elements(document, 'cellXfs')[0];
@@ -304,6 +310,7 @@ module.exports = {
   MAX_FILE_BYTES,
   decodeBase64File,
   unzipEntries,
+  dateStyleIndexesFrom,
   excelDate,
   parseReference,
   parseAmount,

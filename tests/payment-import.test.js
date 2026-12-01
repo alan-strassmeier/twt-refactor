@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   excelDate,
+  dateStyleIndexesFrom,
   parseReference,
   spreadsheetDate,
   parsePaymentWorksheet
@@ -11,6 +12,26 @@ const {
   analyzePaymentImport,
   approveCandidate
 } = require('../server/faturamento/payment-import');
+
+test('formato monetário com letras no locale não converte valores pagos em datas', () => {
+  const styles = dateStyleIndexesFrom(new Map([['xl/styles.xml', Buffer.from(`
+    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <numFmts><numFmt numFmtId="164" formatCode="[&gt;0]_([$R$-1ACDCB]* #,##0.00_);[&lt;0]_([$R$-1ACDCB]* \\(#,##0.00\\)"/>
+      <numFmt numFmtId="165" formatCode="dd/mm/yyyy"/>
+      <numFmt numFmtId="166" formatCode="0.00 &quot;USD&quot;"/></numFmts>
+      <cellXfs><xf numFmtId="164"/><xf numFmtId="14"/><xf numFmtId="165"/><xf numFmtId="166"/></cellXfs>
+    </styleSheet>` )]]));
+  assert.deepEqual([...styles], [1, 2]);
+  const result = parsePaymentWorksheet(`<worksheet><sheetData>
+    <row r="1"><c r="A1" t="inlineStr"><is><t>Referência</t></is></c>
+      <c r="B1" t="inlineStr"><is><t>Vencimento</t></is></c>
+      <c r="C1" t="inlineStr"><is><t>Valor pago</t></is></c></row>
+    <row r="2"><c r="A2"><v>15242</v></c><c r="B2" s="1"><v>46357</v></c>
+      <c r="C2" s="0"><v>88.74</v></c></row>
+    </sheetData></worksheet>`, [], styles);
+  assert.equal(result.rows[0].amount, 88.74);
+  assert.equal(result.rows[0].paymentDate, '2026-12-01');
+});
 
 test('leitor reconhece as colunas da planilha de pagamentos sem perder CNPJ e referência', () => {
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
