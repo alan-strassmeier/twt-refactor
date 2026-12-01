@@ -80,8 +80,17 @@ const syncCompanyContacts = async (cnpj, dependencies = {}) => {
 
 const registerCompany = async (input, dependencies = {}) => {
   const storage = dependencies.store || store;
+  const cnpj = digits(input?.cnpj);
+  if (cnpj.length !== 14) {
+    throw Object.assign(new Error('Informe um CNPJ com 14 números.'), { statusCode: 422 });
+  }
+  if (await storage.getCategory(cnpj)) {
+    throw Object.assign(new Error('Este CNPJ já está cadastrado. Edite a empresa existente.'), {
+      statusCode: 409
+    });
+  }
   const company = await fetchCompany(input?.cnpj, dependencies.get);
-  const category = await storage.saveCategory({
+  const category = await storage.createCategory({
     cnpj: input?.cnpj,
     name: String(input?.name || '').trim() || companyName(company),
     billingMethod: input?.billingMethod,

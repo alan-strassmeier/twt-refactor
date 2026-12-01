@@ -15,6 +15,7 @@ const {
   normalizedCategory,
   historicalCategorySettings,
   ensureCategorySchema,
+  createCategory,
   mergeContacts,
   setContactEnabled,
   deliveryField,
@@ -228,7 +229,8 @@ test('ao cadastrar empresa importa os contatos da Brudam pelo CNPJ', async () =>
   const saved = [];
   const merged = [];
   const storage = {
-    saveCategory: async (category) => {
+    getCategory: async () => null,
+    createCategory: async (category) => {
       saved.push(category);
       return { ...category, cnpj: '11280282000144', contacts: [] };
     },
@@ -270,6 +272,39 @@ test('ao cadastrar empresa importa os contatos da Brudam pelo CNPJ', async () =>
   }]);
   assert.equal(merged[0].cnpj, '11280282000144');
   assert.equal(result.imported, 1);
+});
+
+test('bloqueia CNPJ já cadastrado antes de consultar a Brudam', async () => {
+  let consulted = false;
+  await assert.rejects(registerCompany({ cnpj: '11.280.282/0001-44' }, {
+    store: { getCategory: async () => ({ cnpj: '11280282000144', name: 'Existente' }) },
+    get: async () => { consulted = true; }
+  }), (error) => error.statusCode === 409 && /já está cadastrado/.test(error.message));
+  assert.equal(consulted, false);
+});
+
+test('criação atômica não substitui empresa ou contatos existentes', async () => {
+  const records = new Map();
+  const command = async (name, ...args) => {
+    if (name === 'EVAL') return 0;
+    if (name === 'GET') return '2';
+    if (name === 'HSETNX') {
+      const [, cnpj, value] = args;
+      if (records.has(cnpj)) return 0;
+      records.set(cnpj, value);
+      return 1;
+    }
+    throw new Error(`Comando inesperado: ${name}`);
+  };
+  const input = { cnpj: '11.280.282/0001-44', name: 'Original' };
+  await createCategory(input, command);
+  records.set('11280282000144', JSON.stringify({
+    cnpj: '11280282000144', name: 'Original', contacts: [{ email: 'a@example.com' }]
+  }));
+  await assert.rejects(createCategory({ ...input, name: 'Nova' }, command),
+    (error) => error.statusCode === 409 && /já está cadastrado/.test(error.message));
+  assert.equal(JSON.parse(records.get('11280282000144')).name, 'Original');
+  assert.equal(JSON.parse(records.get('11280282000144')).contacts[0].email, 'a@example.com');
 });
 
 test('remove da Brudam somente o contato escolhido e confirma por novo GET', async () => {
