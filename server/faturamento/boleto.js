@@ -391,6 +391,34 @@ const publicRecord = (record, created = false) => ({
     : {})
 });
 
+// Simulação explícita, independente do corte de banco. Não lê nem grava o
+// registro de boleto: um Bradesco existente deve permanecer intacto.
+const validateTwtItauInvoice = async (invoiceId, dependencies = {}) => {
+  const billing = await resolveInvoiceBillingData(invoiceId, dependencies);
+  if (!isTwtIssuer(billing.issuerCnpj)) {
+    throw validationError('Esta validação é exclusiva de faturas emitidas pela TWT.');
+  }
+  const config = {
+    ...(dependencies.itauBoletoConfig || (() => itauBoletoConfigForIssuer(
+      billing.issuerCnpj, dependencies.env || process.env
+    )))(),
+    stage: 'validacao'
+  };
+  const result = await (dependencies.createItauBankSlip || createItauBankSlip)(
+    itauBankSlipPayload(billing, config), { config }
+  );
+  if (result?.registered !== false || result?.stage !== 'validacao') {
+    throw Object.assign(new Error(
+      'O Itaú não confirmou o modo de validação. Confira no banco antes de repetir o teste.'
+    ), { statusCode: 409, ambiguousBankState: true });
+  }
+  return {
+    invoiceId: billing.invoiceId, bank: 'itau', status: 'validated', created: false,
+    registered: false, stage: 'validacao', amount: billing.amount, dueAt: billing.dueAt,
+    message: 'Dados da TWT validados pelo Itaú. Nenhum boleto registrado; boleto existente preservado.'
+  };
+};
+
 const generationConflict = (state) => Object.assign(
   new Error(state === 'review'
     ? 'A tentativa anterior precisa de conferência antes de gerar outro boleto.'
@@ -943,6 +971,7 @@ module.exports = {
   itauOurNumberForInvoice,
   itauAmountForPayload,
   itauBankSlipPayload,
+  validateTwtItauInvoice,
   itauBankSlipId,
   itauLookupError,
   bradescoLookupError,

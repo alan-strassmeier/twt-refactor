@@ -26,6 +26,21 @@ Os URLs Itaú padrão são os mesmos já usados para a DSL. Somente se o Itaú i
 
 Não armazene segredos, certificados, tokens ou dados completos de boletos no Git.
 
+## Simulação antes do corte
+
+Enquanto `ITAU_TWT_BOLETO_STAGE=validacao` (ou ausente), o modal de documentos
+das faturas TWT por boleto apresenta **Validar Itaú TWT (teste)**. A ação envia
+`POST /api/faturamento/boleto` com `{ "id": "12078", "action": "validate-twt-itau" }`,
+exigindo sessão e mesma origem. O servidor força `validacao` mesmo que a variável
+esteja em `efetivacao`; o navegador não escolhe a etapa. Confere a fatura e o
+cadastro atuais, rejeitando DSL, faturas pagas, canceladas ou vencidas.
+
+Esse teste usa as credenciais TWT e o POST de emissão Itaú, sem gravar registro
+local, gerar PDF, enviar e-mail ou liquidar na Brudam. Pode ser feito antes de
+04/12 com uma fatura que já tenha boleto Bradesco: o boleto salvo não é alterado.
+O botão comum de gerar/abrir boleto e a regra de corte continuam inalterados.
+O teste de validação não comprova efetivação nem consulta de um pagamento futuro.
+
 ## Diagnóstico de leitura autenticado
 
 Com login na área de faturamento do deploy, acesse as etapas separadamente:

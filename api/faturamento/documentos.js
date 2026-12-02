@@ -78,6 +78,8 @@ module.exports = async (req, res) => {
       bankSlipBank: displayedBank && (!tedDocPayment || bankSlipReady) ? displayedBank.id : null,
       bankSlipBankLabel: displayedBank && (!tedDocPayment || bankSlipReady) ? displayedBank.label : null,
       paymentMethod: tedDocPayment ? 'ted_doc' : 'bank_slip',
+      twtItauValidationEligible: isTwtIssuer(documents.issuerCnpj) && !tedDocPayment &&
+        String(process.env.ITAU_TWT_BOLETO_STAGE || 'validacao').trim().toLowerCase() === 'validacao',
       nfseEligible,
       nfseStatus: nfseRecord?.state || 'not_issued',
       nfseNumber: nfseRecord?.nfseNumber || null,
