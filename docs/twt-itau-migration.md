@@ -1,6 +1,6 @@
 # Migração da cobrança TWT para Itaú
 
-Data de corte: **01/12/2026**, pela data de emissão da fatura. A escolha do Itaú para a TWT exige também `ITAU_TWT_ENABLED=true`; sem isso, a TWT continua no Bradesco. A DSL não muda. O banco já gravado no registro de um boleto prevalece para consultas, PDF e liquidação, inclusive depois do corte.
+Data de corte: **04/12/2026**, pela data de emissão da fatura. A escolha do Itaú para a TWT exige também `ITAU_TWT_ENABLED=true`; sem isso, a TWT continua no Bradesco. A DSL não muda. O banco já gravado no registro de um boleto prevalece para consultas, PDF e liquidação, inclusive depois do corte.
 
 ## Configuração TWT separada da DSL
 
