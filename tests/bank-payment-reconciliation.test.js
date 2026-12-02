@@ -60,6 +60,14 @@ test('exige IDs internos distintos das contas bancárias físicas para liquidar 
     }),
     /BRUDAM_BRADESCO_BANK_ACCOUNT_ID/
   );
+  assert.deepEqual(brudamLiquidationSettings('itau', {
+    BRUDAM_BANK_SLIP_PAYMENT_METHOD_ID: '7',
+    BRUDAM_ITAU_BANK_ACCOUNT_ID: '6',
+    BRUDAM_TWT_ITAU_BANK_ACCOUNT_ID: '9'
+  }, '09123137000108'), { paymentMethodId: 7, bankAccountId: 9 });
+  assert.throws(() => brudamLiquidationSettings('itau', {
+    BRUDAM_BANK_SLIP_PAYMENT_METHOD_ID: '7', BRUDAM_ITAU_BANK_ACCOUNT_ID: '6'
+  }, '09123137000108'), /BRUDAM_TWT_ITAU_BANK_ACCOUNT_ID/);
 });
 
 test('Bradesco envia o total pago, os juros e a data bancária na baixa', async () => {

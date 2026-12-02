@@ -161,6 +161,31 @@ test('roteia TWT para Bradesco e DSL para Itaú usando o emitente confirmado no 
   );
 });
 
+test('migração TWT só roteia emissões a partir de 04/12/2026 quando habilitada', () => {
+  const env = { ITAU_TWT_ENABLED: 'true' };
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-11-30', env), BILLING_BANKS.bradesco);
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-12-01', env), BILLING_BANKS.bradesco);
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-12-03', env), BILLING_BANKS.bradesco);
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-12-04', env), BILLING_BANKS.itau);
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-12-05', {}), BILLING_BANKS.bradesco);
+  assert.equal(bankSlipBankForIssuer('97434690000129', '2026-12-02', env), BILLING_BANKS.itau);
+});
+
+test('emissão posterior ao corte preserva o banco gravado da fatura TWT', async () => {
+  const dependencies = {
+    ...billingDependencies(),
+    requestExactInvoice: async () => ({ invoice: {
+      ...twtInvoice, emissao: '2026-12-04', data_vencimento: '2026-12-15'
+    } }),
+    now: new Date('2026-12-05T12:00:00Z'),
+    env: { ITAU_TWT_ENABLED: 'true' }
+  };
+  assert.equal((await resolveInvoiceBillingData('11518', dependencies)).bank, BILLING_BANKS.itau);
+  assert.equal((await resolveInvoiceBillingData('11518', dependencies, {
+    existingBank: 'bradesco'
+  })).bank, BILLING_BANKS.bradesco);
+});
+
 test('identifica TED/DOC somente pela marcação salva na empresa', () => {
   assert.equal(requiresTedDocForCategory({ billingMethod: 'ted_doc' }), true);
   assert.equal(requiresTedDocForCategory({ billingMethod: 'bank_slip' }), false);

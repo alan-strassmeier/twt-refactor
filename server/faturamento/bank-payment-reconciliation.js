@@ -2,7 +2,7 @@ const {
   queryItauBankSlipDetail,
   normalizeItauBankSlip,
   itauAmount,
-  itauBoletoConfig
+  itauBoletoConfigForIssuer
 } = require('./itau');
 const {
   listBradescoSettledBankSlips,
@@ -10,6 +10,7 @@ const {
 } = require('./bradesco');
 const { fetchInvoices, authenticatedPost } = require('./brudam');
 const bankSlipStore = require('./boleto-store');
+const { TWT_ISSUER_CNPJ } = require('./billing-rules');
 const billingStore = require('./cobranca-store');
 
 const BILLING_EVENTS = ['initial', 'reminder', 'overdue'];
@@ -51,7 +52,7 @@ const positiveInteger = (value, label) => {
   return number;
 };
 
-const brudamLiquidationSettings = (bank, env = process.env) => {
+const brudamLiquidationSettings = (bank, env = process.env, issuerCnpj = '') => {
   if (!BANKS.has(bank)) throw new Error('Banco não suportado para conciliação.');
   // conta_bancaria usa o valor interno da opção na Brudam, não agência/conta exibidas.
   return {
@@ -61,10 +62,14 @@ const brudamLiquidationSettings = (bank, env = process.env) => {
     ),
     bankAccountId: positiveInteger(
       bank === 'itau'
-        ? env.BRUDAM_ITAU_BANK_ACCOUNT_ID
+        ? digits(issuerCnpj) === TWT_ISSUER_CNPJ
+          ? env.BRUDAM_TWT_ITAU_BANK_ACCOUNT_ID
+          : env.BRUDAM_ITAU_BANK_ACCOUNT_ID
         : env.BRUDAM_BRADESCO_BANK_ACCOUNT_ID,
       bank === 'itau'
-        ? 'BRUDAM_ITAU_BANK_ACCOUNT_ID'
+        ? digits(issuerCnpj) === TWT_ISSUER_CNPJ
+          ? 'BRUDAM_TWT_ITAU_BANK_ACCOUNT_ID'
+          : 'BRUDAM_ITAU_BANK_ACCOUNT_ID'
         : 'BRUDAM_BRADESCO_BANK_ACCOUNT_ID'
     )
   };
@@ -88,8 +93,8 @@ const itauSettlementForRecord = async (record, dependencies = {}) => {
   }
   const query = dependencies.queryItauBankSlipDetail || queryItauBankSlipDetail;
   const config = typeof dependencies.itauConfig === 'function'
-    ? dependencies.itauConfig()
-    : dependencies.itauConfig || itauBoletoConfig();
+    ? dependencies.itauConfig(record.issuerCnpj)
+    : dependencies.itauConfig || itauBoletoConfigForIssuer(record.issuerCnpj, dependencies.env || process.env);
   const issuedAt = String(record.createdAt || record.issuedAt || '').slice(0, 10);
   if (!validIsoDate(issuedAt) || detectedAt < issuedAt) {
     throw new Error('A detecção do pagamento é anterior à emissão do boleto Itaú.');
@@ -264,7 +269,8 @@ const prepareLiquidation = (record, settlement, current, dependencies = {}) => {
   const internalId = positiveInteger(current.internalId, 'O identificador interno do lançamento');
   const settings = (dependencies.liquidationSettings || brudamLiquidationSettings)(
     record.bank,
-    dependencies.env || process.env
+    dependencies.env || process.env,
+    record.issuerCnpj
   );
   return {
     status: 'eligible',

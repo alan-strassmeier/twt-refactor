@@ -1,5 +1,6 @@
 const https = require('node:https');
 const { createHash, randomUUID } = require('node:crypto');
+const { TWT_ISSUER_CNPJ } = require('./billing-rules');
 
 const REQUEST_TIMEOUT_MS = 20000;
 const JSON_MAX_BYTES = 1024 * 1024;
@@ -133,6 +134,31 @@ const itauBoletoConfig = (env = process.env) => {
     species,
     acceptance
   };
+};
+
+const itauBoletoConfigForIssuer = (issuerCnpj, env = process.env) => {
+  if (digits(issuerCnpj) !== TWT_ISSUER_CNPJ) return itauBoletoConfig(env);
+  const twtEnv = {
+    ITAU_CLIENT_ID: env.ITAU_TWT_CLIENT_ID,
+    ITAU_CLIENT_SECRET: env.ITAU_TWT_CLIENT_SECRET,
+    ITAU_MTLS_CERT_BASE64: env.ITAU_TWT_MTLS_CERT_BASE64,
+    ITAU_MTLS_KEY_BASE64: env.ITAU_TWT_MTLS_KEY_BASE64,
+    ITAU_MTLS_KEY_PASSPHRASE: env.ITAU_TWT_MTLS_KEY_PASSPHRASE,
+    ITAU_TOKEN_URL: env.ITAU_TWT_TOKEN_URL,
+    ITAU_API_BASE_URL: env.ITAU_TWT_API_BASE_URL,
+    ITAU_QUERY_API_BASE_URL: env.ITAU_TWT_QUERY_API_BASE_URL,
+    ITAU_DETAIL_API_BASE_URL: env.ITAU_TWT_DETAIL_API_BASE_URL,
+    ITAU_API_KEY: env.ITAU_TWT_API_KEY,
+    ITAU_BENEFICIARY_ID: env.ITAU_TWT_BENEFICIARY_ID,
+    ITAU_BOLETO_WALLET: env.ITAU_TWT_BOLETO_WALLET,
+    ITAU_BOLETO_STAGE: env.ITAU_TWT_BOLETO_STAGE,
+    ITAU_BOLETO_SPECIES: env.ITAU_TWT_BOLETO_SPECIES,
+    ITAU_BOLETO_ACCEPTANCE: env.ITAU_TWT_BOLETO_ACCEPTANCE,
+    ITAU_BENEFICIARY_NAME: env.ITAU_TWT_BENEFICIARY_NAME || 'TWT AIRPACK SERVICOS AUXILIARES DE TRANSPORTE AEREO LTDA',
+    ITAU_BENEFICIARY_CNPJ: TWT_ISSUER_CNPJ,
+    ITAU_BOLETO_SKIP_PRECHECK: env.ITAU_TWT_BOLETO_SKIP_PRECHECK
+  };
+  return itauBoletoConfig(twtEnv);
 };
 
 const cleanUpstreamText = (value) => typeof value === 'string'
@@ -768,6 +794,7 @@ module.exports = {
   REQUEST_TIMEOUT_MS,
   itauConfig,
   itauBoletoConfig,
+  itauBoletoConfigForIssuer,
   httpsRequest,
   jsonFromResponse,
   requestAccessToken,

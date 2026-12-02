@@ -8,7 +8,9 @@ const { findDoccobForInvoice } = require('./r2-doccob');
 const {
   BANK_SLIP_CREATION_START_DATE,
   BANK_SLIP_CREATION_BLOCKED_CODE,
+  BILLING_BANKS,
   bankSlipBankForIssuer,
+  isTwtIssuer,
   isBankSlipCreationEligible,
   requiresTedDocForCategory
 } = require('./billing-rules');
@@ -18,7 +20,7 @@ const {
   queryBradescoBankSlip
 } = require('./bradesco');
 const {
-  itauBoletoConfig,
+  itauBoletoConfigForIssuer,
   createItauBankSlip,
   queryItauBankSlips
 } = require('./itau');
@@ -140,7 +142,11 @@ const resolveInvoiceBillingData = async (invoiceId, dependencies = {}, options =
   }
 
   const issuerCnpj = issuerFromInvoice(invoice, doccob);
-  const bank = bankSlipBankForIssuer(issuerCnpj);
+  const selectedBank = bankSlipBankForIssuer(
+    issuerCnpj, normalized.issuedAt, dependencies.env || process.env
+  );
+  const bank = isTwtIssuer(issuerCnpj) && options.existingBank
+    ? BILLING_BANKS[options.existingBank] || selectedBank : selectedBank;
   if (!bank) {
     throw Object.assign(new Error('O emitente da fatura não possui banco de cobrança configurado.'), {
       statusCode: 403
@@ -656,7 +662,8 @@ const generateInvoiceBankSlip = async (invoiceId, dependencies = {}) => {
   const normalizedInvoiceId = String(invoiceId);
   const existing = await getRecord(normalizedInvoiceId);
   const billing = await resolveInvoiceBillingData(normalizedInvoiceId, dependencies, {
-    allowExpiredDueDate: existing?.state === 'ready'
+    allowExpiredDueDate: existing?.state === 'ready',
+    existingBank: existing?.bank
   });
   const existingBank = existing?.bank || 'c6';
   if (existing && existingBank !== billing.bank.id) {
@@ -669,7 +676,9 @@ const generateInvoiceBankSlip = async (invoiceId, dependencies = {}) => {
   const isItau = billing.bank.id === 'itau';
   const isBradesco = billing.bank.id === 'bradesco';
   const getConfig = isItau
-    ? (dependencies.itauBoletoConfig || itauBoletoConfig)
+    ? (dependencies.itauBoletoConfig || (() => itauBoletoConfigForIssuer(
+      billing.issuerCnpj, dependencies.env || process.env
+    )))
     : (dependencies.bradescoConfig || bradescoConfig);
   const create = isItau
     ? (dependencies.createItauBankSlip || createItauBankSlip)

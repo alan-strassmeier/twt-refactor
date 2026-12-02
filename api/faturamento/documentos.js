@@ -43,7 +43,7 @@ module.exports = async (req, res) => {
       });
       return;
     }
-    const bank = bankSlipBankForIssuer(documents.issuerCnpj);
+    const bank = bankSlipBankForIssuer(documents.issuerCnpj, documents.issuedAt);
     const [category, bankSlipRecord] = await Promise.all([
       documents.clientCnpj ? billingStore.getCategory(documents.clientCnpj) : null,
       bank ? getBankSlipRecord(documents.invoiceId) : null

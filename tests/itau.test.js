@@ -8,6 +8,7 @@ const {
   DETAIL_API_BASE_URL,
   itauConfig,
   itauBoletoConfig,
+  itauBoletoConfigForIssuer,
   requestAccessToken,
   authenticatedRequest,
   itauAmount,
@@ -60,6 +61,29 @@ test('mantém emissão Itaú em validação até a ativação explícita', () =>
     () => itauBoletoConfig({ ...configEnvironment(), ITAU_BENEFICIARY_ID: '123' }),
     /totalizando 12 dígitos/
   );
+});
+
+test('separa credenciais e beneficiário Itaú da TWT e da DSL', () => {
+  const env = {
+    ...configEnvironment(),
+    ITAU_TWT_CLIENT_ID: 'twt-id',
+    ITAU_TWT_CLIENT_SECRET: 'twt-secret',
+    ITAU_TWT_MTLS_CERT_BASE64: encoded(certificate),
+    ITAU_TWT_MTLS_KEY_BASE64: encoded(privateKey),
+    ITAU_TWT_BENEFICIARY_ID: '060200016662',
+    ITAU_TWT_BOLETO_WALLET: '157'
+  };
+  const twt = itauBoletoConfigForIssuer('09123137000108', env);
+  const dsl = itauBoletoConfigForIssuer('97434690000129', env);
+  assert.equal(twt.clientId, 'twt-id');
+  assert.equal(twt.beneficiaryId, '060200016662');
+  assert.equal(twt.beneficiaryTaxId, '09123137000108');
+  assert.equal(twt.wallet, '157');
+  assert.equal(twt.stage, 'validacao');
+  assert.equal(dsl.clientId, 'cliente-id');
+  assert.equal(dsl.beneficiaryId, '150000052061');
+  assert.throws(() => itauBoletoConfigForIssuer('09123137000108', configEnvironment()),
+    /Credenciais da API Itaú não configuradas/);
 });
 
 test('recusa certificado ou chave que não contenham PEM válido', () => {
