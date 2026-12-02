@@ -31,7 +31,8 @@ Não armazene segredos, certificados, tokens ou dados completos de boletos no Gi
 Com login na área de faturamento do deploy, acesse as etapas separadamente:
 
 - `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=authentication`: testa certificado e credenciais TWT no STS. Não devolve o token.
-- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=list`: GET Cash Management da TWT, filtrado pela inclusão de hoje; devolve apenas a contagem da página recebida. Não é teste de autorização para emissão e não usa a consulta v1 da DSL.
+- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=list`: usa o mesmo diagnóstico e a mesma função `queryItauBankSlips` da DSL, no GET `https://boleto.api.itau.com/boleto/v1/boletos`, mas com credenciais e beneficiário TWT. Filtra a inclusão de hoje e devolve apenas a contagem. Não comprova autorização para emissão.
+- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=cash-list`: teste separado do GET Cash Management. Seu resultado não substitui o teste de listagem v1 acima.
 - `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=detail&id=NUMERO_DA_FATURA`: GET de detalhe usando um boleto TWT já registrado. Sem `id`, escolhe uma amostra TWT compatível. Sem amostra, retorna `no_registered_sample`, sem usar um boleto DSL como substituto.
 
 Nenhuma etapa emite boleto nem liquida na Brudam. HTTP 200 da rota indica somente que o diagnóstico executou; confira `ok`, `reason` e `upstreamStatus`. As configurações só são validadas no ambiente daquele deploy (Production ou Preview).

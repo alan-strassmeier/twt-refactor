@@ -1,6 +1,6 @@
 const { TWT_ISSUER_CNPJ } = require('./billing-rules');
 const { itauBoletoConfigForIssuer, requestAccessToken, authenticatedRequest } = require('./itau');
-const { diagnoseItauDetailQuery, saoPauloDate, configuredPositiveInteger } = require('./bank-query-diagnostic');
+const { diagnoseItauQuery, diagnoseItauDetailQuery, saoPauloDate, configuredPositiveInteger } = require('./bank-query-diagnostic');
 const bankSlipStore = require('./boleto-store');
 
 const safeFailure = (error) => {
@@ -23,8 +23,8 @@ const safeFailure = (error) => {
 // Etapas independentes mantêm cada teste dentro do tempo da função serverless.
 // Nunca retorna token, certificado, chave, saldo, pagador ou resposta bruta do banco.
 const diagnoseTwtItau = async ({ step = 'authentication', invoiceId = '' } = {}, dependencies = {}) => {
-  if (!['authentication', 'list', 'detail'].includes(step)) {
-    throw Object.assign(new Error('Etapa inválida. Use authentication, list ou detail.'), { statusCode: 422 });
+  if (!['authentication', 'list', 'cash-list', 'detail'].includes(step)) {
+    throw Object.assign(new Error('Etapa inválida. Use authentication, list, cash-list ou detail.'), { statusCode: 422 });
   }
   const env = dependencies.env || process.env;
   const now = dependencies.now || new Date();
@@ -48,6 +48,16 @@ const diagnoseTwtItau = async ({ step = 'authentication', invoiceId = '' } = {},
         message: 'Autenticação OAuth/mTLS da TWT aceita. Isso não confirma autorização para emitir boletos.' };
     }
     if (step === 'list') {
+      // Mesmo diagnóstico e mesma função de listagem da DSL, com perfil TWT.
+      const result = await diagnoseItauQuery(saoPauloDate(now), {
+        itauConfig: config,
+        ...(dependencies.queryItauBankSlips ? { queryItauBankSlips: dependencies.queryItauBankSlips } : {})
+      });
+      return { ...base, configuration, ok: result.ok, operation: result.operation,
+        records: result.records, queriedDate: result.queriedDate,
+        message: 'Consulta v1 da TWT aceita, usando o mesmo fluxo da DSL. Nenhum boleto emitido.' };
+    }
+    if (step === 'cash-list') {
       const params = new URLSearchParams({ id_beneficiario: config.beneficiaryId,
         codigo_carteira: config.wallet, data_inclusao: saoPauloDate(now), view: 'basic' });
       const result = await (dependencies.request || authenticatedRequest)({

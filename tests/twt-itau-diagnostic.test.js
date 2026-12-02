@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { diagnoseTwtItau } = require('../server/faturamento/twt-itau-diagnostic');
 const handler = require('../api/faturamento/cobranca');
 const { createSessionToken, COOKIE_NAME } = require('../server/faturamento/auth');
+const { queryItauBankSlips, resetTokenCache } = require('../server/faturamento/itau');
 
 const config = { beneficiaryId: '488000985017', wallet: '109', stage: 'validacao',
   apiBaseUrl: 'https://api.gateway.itau.com.br/cash_management/v2',
@@ -25,8 +26,8 @@ test('autenticação usa perfil TWT e nunca retorna o token ou segredos', async 
   assert.doesNotMatch(JSON.stringify(result), /TOKEN-SENSIVEL|SEGREDO-DE-TESTE|CHAVE-DE-TESTE|488000985017/);
 });
 
-test('listagem realiza somente GET na Cash Management e expõe apenas contagem', async () => {
-  const result = await diagnoseTwtItau({ step: 'list' }, { ...dependencies(), request: async (input) => {
+test('listagem Cash Management é um teste separado e expõe apenas contagem', async () => {
+  const result = await diagnoseTwtItau({ step: 'cash-list' }, { ...dependencies(), request: async (input) => {
     assert.equal(input.method, 'GET');
     assert.equal(input.config, config);
     assert.equal(input.apiBaseUrl, config.apiBaseUrl);
@@ -42,11 +43,47 @@ test('listagem realiza somente GET na Cash Management e expõe apenas contagem',
   assert.doesNotMatch(JSON.stringify(result), /DADO-SENSIVEL/);
 });
 
+test('listagem TWT usa a função v1 da DSL com perfil TWT e parâmetros camelCase', async () => {
+  resetTokenCache();
+  const requests = [];
+  const selected = { ...config, clientId: 'twt-id', apiKey: 'twt-id',
+    tokenUrl: 'https://sts.itau.com.br/api/oauth/token', tokenConfigKey: 'twt-v1-diagnostic-test' };
+  try {
+    const result = await diagnoseTwtItau({ step: 'list' }, { ...dependencies(), getConfig: () => selected,
+      request: async () => { throw new Error('Não deve usar GET Cash Management'); },
+      queryItauBankSlips: (criteria, options) => queryItauBankSlips(criteria, { ...options,
+        request: async (input) => {
+          requests.push(input);
+          if (input.url === selected.tokenUrl) return { statusCode: 200,
+            body: Buffer.from(JSON.stringify({ access_token: 'TOKEN-TWT', expires_in: 300 })) };
+          return { statusCode: 200, headers: {}, body: Buffer.from(JSON.stringify({
+            data: [], pagination: { page: 0, totalPages: 0, totalElements: 0, pageSize: 20 }
+          })) };
+        }
+      })
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.operation, 'GET /boleto/v1/boletos');
+    assert.equal(result.records, 0);
+    assert.equal(requests.length, 2);
+    const query = new URL(requests[1].url);
+    assert.equal(query.origin + query.pathname, 'https://boleto.api.itau.com/boleto/v1/boletos');
+    assert.equal(requests[1].method, 'GET');
+    assert.equal(requests[1].headers['x-itau-apikey'], 'twt-id');
+    assert.equal(query.searchParams.get('idBeneficiario'), config.beneficiaryId);
+    assert.equal(query.searchParams.get('codigoCarteira'), '109');
+    assert.equal(query.searchParams.get('dataEntrada'), '2026-12-02,2026-12-02');
+    assert.equal(query.searchParams.get('view'), 'BASIC');
+    assert.equal(query.searchParams.has('id_beneficiario'), false);
+    assert.doesNotMatch(JSON.stringify(result), /TOKEN-TWT|SEGREDO-DE-TESTE|488000985017/);
+  } finally { resetTokenCache(); }
+});
+
 test('falhas de configuração e de banco não expõem mensagens brutas', async () => {
   const missing = await diagnoseTwtItau({}, { env: {} });
   assert.equal(missing.reason, 'invalid_configuration');
   for (const status of [401, 403, 429]) {
-    const result = await diagnoseTwtItau({ step: 'list' }, { ...dependencies(), request: async () => {
+    const result = await diagnoseTwtItau({ step: 'list' }, { ...dependencies(), queryItauBankSlips: async () => {
       throw Object.assign(new Error('SEGREDO-DE-TESTE'), { upstreamStatus: status });
     } });
     assert.equal(result.ok, false);
