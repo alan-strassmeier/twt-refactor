@@ -25,3 +25,13 @@ Os URLs Itaú padrão são os mesmos já usados para a DSL. Somente se o Itaú i
 5. Só depois mudar para `efetivacao` e habilitar `ITAU_TWT_ENABLED`. Monitorar os primeiros registros e baixas. Boletos antigos Bradesco permanecem no fluxo Bradesco.
 
 Não armazene segredos, certificados, tokens ou dados completos de boletos no Git.
+
+## Diagnóstico de leitura autenticado
+
+Com login na área de faturamento do deploy, acesse as etapas separadamente:
+
+- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=authentication`: testa certificado e credenciais TWT no STS. Não devolve o token.
+- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=list`: GET Cash Management da TWT, filtrado pela inclusão de hoje; devolve apenas a contagem da página recebida. Não é teste de autorização para emissão e não usa a consulta v1 da DSL.
+- `/api/faturamento/cobranca?route=twt-itau-diagnostic&step=detail&id=NUMERO_DA_FATURA`: GET de detalhe usando um boleto TWT já registrado. Sem `id`, escolhe uma amostra TWT compatível. Sem amostra, retorna `no_registered_sample`, sem usar um boleto DSL como substituto.
+
+Nenhuma etapa emite boleto nem liquida na Brudam. HTTP 200 da rota indica somente que o diagnóstico executou; confira `ok`, `reason` e `upstreamStatus`. As configurações só são validadas no ambiente daquele deploy (Production ou Preview).

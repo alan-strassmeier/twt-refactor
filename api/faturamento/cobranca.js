@@ -9,6 +9,7 @@ const {
 } = require('../../server/faturamento/http');
 const store = require('../../server/faturamento/cobranca-store');
 const brudamContacts = require('../../server/faturamento/cobranca-brudam-contacts');
+const { diagnoseTwtItau } = require('../../server/faturamento/twt-itau-diagnostic');
 const {
   runBillingCollection,
   resendBillingInvoice,
@@ -590,6 +591,21 @@ const handleBankDiagnostic = async (req, res) => {
   sendJson(res, 200, result);
 };
 
+const handleTwtItauDiagnostic = async (req, res, query) => {
+  if (!requireSession(req, res)) return;
+  if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET');
+    sendJson(res, 405, { message: 'Método não permitido.' });
+    return;
+  }
+  const invoiceId = String(query.id || '').trim();
+  if (invoiceId && !/^[1-9]\d{0,19}$/.test(invoiceId)) {
+    sendJson(res, 422, { message: 'Número da fatura inválido.' });
+    return;
+  }
+  sendJson(res, 200, await diagnoseTwtItau({ step: query.step || 'authentication', invoiceId }));
+};
+
 const handleItauDetailDiagnostic = async (req, res, query) => {
   if (!requireSession(req, res)) return;
   if (req.method !== 'GET') {
@@ -1116,6 +1132,7 @@ module.exports = async (req, res) => {
     if (query.route === 'liquidation-log') return await handleLiquidationLog(req, res);
     if (query.route === 'bank-reconciliation-issues') return await handleBankReconciliationIssues(req, res);
     if (query.route === 'bank-diagnostic') return await handleBankDiagnostic(req, res);
+    if (query.route === 'twt-itau-diagnostic') return await handleTwtItauDiagnostic(req, res, query);
     if (query.route === 'itau-v2-diagnostic') return await handleItauDetailDiagnostic(req, res, query);
     if (query.route === 'itau-reconciliation-preview') {
       return await handleItauReconciliationPreview(req, res, query);
