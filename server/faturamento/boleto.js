@@ -25,6 +25,8 @@ const {
   queryItauBankSlips
 } = require('./itau');
 const { renderItauBankSlipPdf } = require('./itau-boleto-pdf');
+const { itauBankSlipInstructions } = require('./itau-boleto-instructions');
+const { TWT_ITAU_LATE_PAYMENT_TERMS, twtItauLatePaymentPayload } = require('./twt-itau-terms');
 const { renderBradescoBankSlipPdf } = require('./bradesco-boleto-pdf');
 const store = require('./boleto-store');
 const billingStore = require('./cobranca-store');
@@ -372,7 +374,8 @@ const itauBankSlipPayload = (billing, config) => {
       codigo_aceite: config.acceptance,
       ...(billing.issuedAt ? { data_emissao: billing.issuedAt } : {}),
       pagamento_parcial: false,
-      desconto_expresso: false
+      desconto_expresso: false,
+      ...twtItauLatePaymentPayload(billing.issuerCnpj)
     }
   };
 };
@@ -390,6 +393,34 @@ const publicRecord = (record, created = false) => ({
     ? { message: 'Dados validados pelo Itaú. Nenhum boleto foi registrado.' }
     : {})
 });
+
+// Simulação explícita, independente do corte de banco. Não lê nem grava o
+// registro de boleto: um Bradesco existente deve permanecer intacto.
+const validateTwtItauInvoice = async (invoiceId, dependencies = {}) => {
+  const billing = await resolveInvoiceBillingData(invoiceId, dependencies);
+  if (!isTwtIssuer(billing.issuerCnpj)) {
+    throw validationError('Esta validação é exclusiva de faturas emitidas pela TWT.');
+  }
+  const config = {
+    ...(dependencies.itauBoletoConfig || (() => itauBoletoConfigForIssuer(
+      billing.issuerCnpj, dependencies.env || process.env
+    )))(),
+    stage: 'validacao'
+  };
+  const result = await (dependencies.createItauBankSlip || createItauBankSlip)(
+    itauBankSlipPayload(billing, config), { config }
+  );
+  if (result?.registered !== false || result?.stage !== 'validacao') {
+    throw Object.assign(new Error(
+      'O Itaú não confirmou o modo de validação. Confira no banco antes de repetir o teste.'
+    ), { statusCode: 409, ambiguousBankState: true });
+  }
+  return {
+    invoiceId: billing.invoiceId, bank: 'itau', status: 'validated', created: false,
+    registered: false, stage: 'validacao', amount: billing.amount, dueAt: billing.dueAt,
+    message: 'Dados da TWT validados pelo Itaú. Nenhum boleto registrado; boleto existente preservado.'
+  };
+};
 
 const generationConflict = (state) => Object.assign(
   new Error(state === 'review'
@@ -424,7 +455,8 @@ const readyRecordFromBankResponse = ({
   bankResponse,
   now,
   isItau,
-  isBradesco = false
+  isBradesco = false,
+  latePaymentTerms = null
 }) => {
   const itauDetail = payload?.dado_boleto?.dados_individuais_boleto?.[0] || {};
   const responseAmount = Number(bankResponse.amount);
@@ -453,7 +485,10 @@ const readyRecordFromBankResponse = ({
       acceptance: config.acceptance,
       species: config.species,
       speciesLabel: 'DS',
-      instructions: `Referente à fatura ${billing.invoiceId}. Não aceitar pagamento após o vencimento.`
+      ...(latePaymentTerms ? { latePaymentTerms } : {}),
+      instructions: isTwtIssuer(billing.issuerCnpj)
+        ? itauBankSlipInstructions({ ...billing, latePaymentTerms })
+        : `Referente à fatura ${billing.invoiceId}. Não aceitar pagamento após o vencimento.`
     } : {}),
     ...(isBradesco ? {
       beneficiaryName: bankResponse.beneficiaryName || config.beneficiaryName,
@@ -889,7 +924,11 @@ const generateInvoiceBankSlip = async (invoiceId, dependencies = {}) => {
       bankResponse: { ...bankResponse, id: bankSlipId },
       now,
       isItau,
-      isBradesco
+      isBradesco,
+      // Somente um POST novo aceito recebeu estas condições. Boletos antigos
+      // recuperados pela consulta não devem aparentar encargos não enviados.
+      latePaymentTerms: isItau && isTwtIssuer(billing.issuerCnpj)
+        ? { ...TWT_ITAU_LATE_PAYMENT_TERMS } : null
     });
     await save(billing.invoiceId, readyRecord);
     return publicRecord(readyRecord, true);
@@ -943,6 +982,7 @@ module.exports = {
   itauOurNumberForInvoice,
   itauAmountForPayload,
   itauBankSlipPayload,
+  validateTwtItauInvoice,
   itauBankSlipId,
   itauLookupError,
   bradescoLookupError,

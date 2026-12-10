@@ -9,6 +9,7 @@ const {
   itauOurNumberForInvoice,
   itauAmountForPayload,
   itauBankSlipPayload,
+  validateTwtItauInvoice,
   itauBankSlipId,
   itauLookupError,
   generateInvoiceBankSlip,
@@ -61,6 +62,64 @@ const billingDependencies = (issuerCnpj = '09123137000108') => ({
   getBillingCategory: async () => null,
   isBankSlipCreationEligible: () => true,
   now: new Date('2026-08-08T12:00:00Z')
+});
+
+test('simulação TWT força validacao antes do corte, sem tocar no boleto Bradesco salvo', async () => {
+  const saved = { state: 'ready', bank: 'bradesco', bankSlipId: 'original' };
+  const original = { ...saved };
+  let bankCalls = 0;
+  const forbidden = async () => { throw new Error('Simulação não pode acessar/gravar boleto nem Bradesco'); };
+  const result = await validateTwtItauInvoice('12078', {
+    ...billingDependencies(),
+    requestExactInvoice: async () => ({ invoice: { ...twtInvoice, fatura: 12078,
+      emissao: '2026-12-01', data_vencimento: '2026-12-15', valor: '1548.20' } }),
+    now: new Date('2026-12-02T12:00:00Z'),
+    itauBoletoConfig: () => ({ stage: 'efetivacao', beneficiaryId: '488000985017', wallet: '109',
+      species: '01', acceptance: 'N', clientSecret: 'SEGREDO-DE-TESTE' }),
+    getBankSlipRecord: forbidden, saveBankSlipRecord: forbidden, claimBankSlipGeneration: forbidden,
+    createBradescoBankSlip: forbidden,
+    createItauBankSlip: async (payload, options) => {
+      bankCalls += 1;
+      assert.equal(payload.etapa_processo_boleto, 'validacao');
+      assert.equal(options.config.stage, 'validacao');
+      assert.equal(payload.beneficiario.id_beneficiario, '488000985017');
+      assert.equal(payload.dado_boleto.codigo_carteira, '109');
+      assert.equal(payload.dado_boleto.dados_individuais_boleto[0].data_vencimento, '2026-12-15');
+      assert.equal(payload.dado_boleto.dados_individuais_boleto[0].valor_titulo, itauAmountForPayload(1548.2));
+      return { stage: 'validacao', registered: false, raw: { token: 'SENSIVEL' } };
+    }
+  });
+  assert.equal(bankCalls, 1);
+  assert.equal(result.status, 'validated');
+  assert.equal(result.registered, false);
+  assert.equal(result.invoiceId, '12078');
+  assert.deepEqual(saved, original);
+  assert.equal(bankSlipBankForIssuer('09123137000108', '2026-12-01', { ITAU_TWT_ENABLED: 'true' }).id, 'bradesco');
+  assert.doesNotMatch(JSON.stringify(result), /SEGREDO|SENSIVEL|pagador|488000985017/);
+});
+
+test('simulação TWT recusa DSL, fatura paga, cancelada e vencida antes de chamar Itaú', async () => {
+  const forbidden = async () => { throw new Error('Não deve chamar o Itaú'); };
+  await assert.rejects(validateTwtItauInvoice('11518', {
+    ...billingDependencies('97434690000129'), createItauBankSlip: forbidden
+  }), /exclusiva de faturas emitidas pela TWT/);
+  for (const status of ['1', '2']) {
+    await assert.rejects(validateTwtItauInvoice('11518', {
+      ...billingDependencies(), requestExactInvoice: async () => ({ invoice: { ...twtInvoice, status } }),
+      createItauBankSlip: forbidden
+    }), /liquidada|cancelada/);
+  }
+  await assert.rejects(validateTwtItauInvoice('11518', {
+    ...billingDependencies(), now: new Date('2026-12-02T12:00:00Z'), createItauBankSlip: forbidden
+  }), /vencimento da fatura já passou/);
+});
+
+test('simulação não anuncia sucesso com retorno efetivado ou ambíguo', async () => {
+  for (const response of [{ stage: 'efetivacao', registered: true }, {}, null]) {
+    await assert.rejects(validateTwtItauInvoice('11518', {
+      ...billingDependencies(), itauBoletoConfig: () => ({}), createItauBankSlip: async () => response
+    }), (error) => error.statusCode === 409 && error.ambiguousBankState === true);
+  }
 });
 
 test('consulta estados de vários boletos em uma única ida ao Redis', async () => {

@@ -59,6 +59,8 @@
     bankSlipBankIcon: document.getElementById('bankSlipBankIcon'),
     bankSlipChoiceTitle: document.getElementById('bankSlipChoiceTitle'),
     bankSlipChoiceDescription: document.getElementById('bankSlipChoiceDescription'),
+    twtItauValidationChoice: document.getElementById('twtItauValidationChoice'),
+    twtItauValidationDescription: document.getElementById('twtItauValidationDescription'),
     nfseChoice: document.getElementById('nfseChoice'),
     nfseChoiceTitle: document.getElementById('nfseChoiceTitle'),
     nfseChoiceDescription: document.getElementById('nfseChoiceDescription'),
@@ -438,6 +440,10 @@
       ? `Boleto já registrado no ${bankLabel}`
       : `Cobrança emitida exclusivamente pelo ${bankLabel}`;
     elements.nfseChoice.hidden = !options.nfseEligible;
+    elements.twtItauValidationChoice.hidden = !options.twtItauValidationEligible;
+    elements.twtItauValidationChoice.dataset.invoiceId = options.twtItauValidationEligible ? invoiceId : '';
+    elements.twtItauValidationChoice.disabled = false;
+    elements.twtItauValidationDescription.textContent = 'Simular sem registrar nem substituir o boleto existente';
     elements.nfseChoice.dataset.invoiceId = options.nfseEligible ? invoiceId : '';
     elements.nfseChoice.dataset.status = options.nfseStatus || 'not_issued';
     elements.nfseChoice.dataset.certificateMode = options.nfseCertificateMode || '';
@@ -546,6 +552,36 @@
       elements.bankSlipChoice.disabled = false;
       elements.bankSlipChoice.classList.remove('is-loading');
       elements.bankSlipChoice.removeAttribute('aria-busy');
+    }
+  };
+
+  const validateTwtItau = async () => {
+    const button = elements.twtItauValidationChoice;
+    const invoiceId = String(button.dataset.invoiceId || '');
+    if (!invoiceId || button.disabled) return;
+    if (!window.confirm(`Validar os dados da fatura ${invoiceId} no Itaú da TWT, sem registrar boleto? O boleto existente não será alterado.`)) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    elements.twtItauValidationDescription.textContent = 'Validando no Itaú, sem registro…';
+    try {
+      const result = await requestJson('/api/faturamento/boleto', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: invoiceId, action: 'validate-twt-itau' })
+      });
+      elements.twtItauValidationDescription.textContent = result.message;
+      elements.dashboardMessage.textContent = result.message;
+    } catch (error) {
+      if (error.status === 401) {
+        closeDocumentModal();
+        showPanel('login');
+        elements.loginMessage.textContent = 'Sua sessão expirou. Entre novamente.';
+      } else {
+        elements.twtItauValidationDescription.textContent = error.message;
+        elements.dashboardMessage.textContent = error.message;
+      }
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
     }
   };
 
@@ -735,6 +771,7 @@
           bankSlipEligible: Boolean(payload.bankSlipEligible),
           bankSlipReady: Boolean(payload.bankSlipReady),
           bankSlipBankLabel: payload.bankSlipBankLabel,
+          twtItauValidationEligible: Boolean(payload.twtItauValidationEligible),
           nfseEligible: Boolean(payload.nfseEligible),
           nfseStatus: payload.nfseStatus,
           nfseNumber: payload.nfseNumber
@@ -1532,6 +1569,7 @@
   elements.doccobMissingBackdrop.addEventListener('click', closeDoccobMissingModal);
   elements.doccobMissingConfirm.addEventListener('click', closeDoccobMissingModal);
   elements.bankSlipChoice.addEventListener('click', generateBankSlip);
+  elements.twtItauValidationChoice.addEventListener('click', validateTwtItau);
   elements.nfseChoice.addEventListener('click', prepareNfse);
   elements.nfseIssueButton.addEventListener('click', issueNfse);
   elements.nfseConfirmClose.addEventListener('click', () => closeNfseConfirm(true));

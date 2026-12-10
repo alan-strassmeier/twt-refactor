@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { itauBankSlipInstructions } = require('../server/faturamento/itau-boleto-instructions');
 
 const {
   formatBeneficiaryAccount,
@@ -62,4 +63,31 @@ test('recusa gerar PDF quando os códigos bancários estão incompletos', async 
     renderItauBankSlipPdf({ ...record, barCode: '3419' }),
     (error) => error.statusCode === 502 && error.expose === true
   );
+});
+
+test('instrução TWT nova não proíbe pagamento vencido nem inventa taxa de juros', () => {
+  const instructions = itauBankSlipInstructions({ invoiceId: '12104', issuerCnpj: '09123137000108' });
+  assert.match(instructions, /Referente à fatura 12104/);
+  assert.match(instructions, /Após o vencimento, consulte o valor atualizado no banco/);
+  assert.doesNotMatch(instructions, /Não aceitar|%/);
+});
+
+test('PDF TWT remove proibição legada sem alterar o registro salvo ou os códigos', async () => {
+  const legacy = { ...record, invoiceId: '12104', issuerCnpj: '09123137000108',
+    beneficiaryTaxId: '09123137000108',
+    instructions: 'Referente à fatura 12104. Não aceitar pagamento após o vencimento.' };
+  const before = JSON.stringify(legacy);
+  assert.doesNotMatch(itauBankSlipInstructions(legacy), /Não aceitar/);
+  const pdf = await renderItauBankSlipPdf(legacy);
+  assert.equal(pdf.subarray(0, 4).toString('ascii'), '%PDF');
+  assert.equal(JSON.stringify(legacy), before);
+  assert.doesNotMatch(itauBankSlipInstructions({ ...legacy, issuerCnpj: '',
+    instructions: 'Não aceitar pagamento após a data limite.' }), /Não aceitar/);
+});
+
+test('preserva instruções personalizadas TWT e comportamento da DSL', () => {
+  const custom = 'Referente à fatura 12104. Juros conforme contrato.';
+  assert.equal(itauBankSlipInstructions({ issuerCnpj: '09123137000108', instructions: custom }), custom);
+  assert.equal(itauBankSlipInstructions(record), 'Referente à fatura indicada. Não aceitar pagamento após a data limite.');
+  assert.equal(itauBankSlipInstructions({ ...record, instructions: custom }), custom);
 });
