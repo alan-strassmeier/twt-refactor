@@ -60,7 +60,8 @@ const handleIssuance = async (req, res) => {
       message: statusCode >= 500 && !error.expose
         ? 'Não foi possível concluir a emissão da NFS-e.'
         : error.message,
-      ...(Array.isArray(error.upstreamMessages) ? { details: error.upstreamMessages } : {})
+      ...(Array.isArray(error.upstreamMessages) ? { details: error.upstreamMessages } : {}),
+      ...(Number.isInteger(error.upstreamStatus) ? { upstreamStatus: error.upstreamStatus } : {})
     });
   }
 };

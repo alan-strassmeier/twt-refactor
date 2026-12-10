@@ -70,25 +70,37 @@ const parseJsonResponse = (result) => {
 };
 
 const responseMessages = (payload) => {
+  const valueFor = (object, names) => {
+    if (!object || typeof object !== 'object') return undefined;
+    const values = Object.fromEntries(Object.entries(object).map(([key, value]) => [
+      key.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), value
+    ]));
+    return names.map(name => values[name]).find(value => value !== undefined && value !== null && value !== '');
+  };
+  const list = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
   const entries = [
-    payload?.mensagem,
-    payload?.message,
-    payload?.detail,
-    ...(Array.isArray(payload?.erros) ? payload.erros : []),
-    ...(Array.isArray(payload?.errors) ? payload.errors : [])
+    ...list(valueFor(payload, ['erros'])),
+    ...list(valueFor(payload, ['errors'])),
+    valueFor(payload, ['mensagem', 'message', 'detail', 'descricao'])
   ];
-  return entries.flatMap((entry) => {
+  const messages = entries.slice(0, 20).flatMap((entry) => {
     if (typeof entry === 'string') return [entry];
     if (!entry || typeof entry !== 'object') return [];
-    const code = entry.codigo || entry.code || '';
-    const description = entry.descricao || entry.mensagem || entry.message || entry.detail || '';
-    return description ? [`${code ? `${code}: ` : ''}${description}`] : [];
-  }).map((message) => String(message).replace(/[\r\n]+/g, ' ').slice(0, 500));
+    const text = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+    const code = text(valueFor(entry, ['codigo', 'code']));
+    const description = text(valueFor(entry, ['descricao', 'mensagem', 'message', 'detail']));
+    const complement = text(valueFor(entry, ['complemento', 'complement']));
+    const detail = [description, complement].filter(Boolean).join(' — ');
+    return detail ? [`${code ? `${code}: ` : ''}${detail}`] : code ? [code] : [];
+  }).map((message) => String(message).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500));
+  return [...new Set(messages.filter(Boolean))];
 };
 
 const upstreamError = (result, payload, fallback) => {
   const messages = responseMessages(payload);
-  return Object.assign(new Error(messages[0] || fallback), {
+  return Object.assign(new Error(messages.length
+    ? messages.join(' | ').slice(0, 1500)
+    : `${fallback} (HTTP ${result.statusCode}; resposta sem descrição do erro.)`), {
     statusCode: result.statusCode === 429 ? 503 : 422,
     upstreamStatus: result.statusCode,
     upstreamMessages: messages,
@@ -148,7 +160,12 @@ const postDps = async (signedXml, options = {}) => {
     body: payload,
     config
   });
-  const response = parseJsonResponse(result);
+  let response;
+  try { response = parseJsonResponse(result); } catch (error) {
+    if (result.statusCode === 408 || result.statusCode >= 500 ||
+        (result.statusCode >= 200 && result.statusCode < 300)) error.ambiguousNfseState = true;
+    throw error;
+  }
   if (result.statusCode !== 201 && result.statusCode !== 200) {
     const error = upstreamError(result, response, 'A DPS foi recusada pela NFS-e Nacional.');
     if (result.statusCode === 408 || result.statusCode >= 500) {

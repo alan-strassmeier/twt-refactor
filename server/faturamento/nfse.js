@@ -142,7 +142,10 @@ const publicPreview = (data, record = null) => ({
   status: record?.state || 'not_issued',
   accessKey: record?.accessKey || '',
   nfseNumber: record?.nfseNumber || '',
-  issuedAt: record?.processedAt || ''
+  issuedAt: record?.processedAt || '',
+  message: record?.lastError || '',
+  ...(Number.isInteger(record?.upstreamStatus) ? { upstreamStatus: record.upstreamStatus } : {}),
+  ...(Array.isArray(record?.upstreamMessages) ? { details: record.upstreamMessages } : {})
 });
 
 const previewInvoiceNfse = async (invoiceId, dependencies = {}) => {
@@ -197,6 +200,8 @@ const publicResult = (record, created = false, certificateMode = '') => ({
   environment: record.environment || '',
   certificateMode: certificateMode || record.certificateMode || '',
   message: record.lastError || '',
+  ...(Number.isInteger(record.upstreamStatus) ? { upstreamStatus: record.upstreamStatus } : {}),
+  ...(Array.isArray(record.upstreamMessages) ? { details: record.upstreamMessages } : {}),
   pdfUrl: record.state === 'issued'
     ? `/api/faturamento/nfse-pdf?id=${encodeURIComponent(record.invoiceId)}`
     : '',
@@ -319,6 +324,21 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
   const discardRecovery = dependencies.discardStaleNfseRecovery || store.discardStaleNfseRecovery;
   const submitDps = dependencies.postDps || postDps;
   const certificateMode = config.certificateMode || 'a1';
+  const saveRejected = async (record, error) => {
+    // Somente rejeições confirmadas. Timeouts e respostas incertas continuam
+    // em revisão e nunca são liberados para outra emissão automaticamente.
+    const failedRecord = {
+      ...record,
+      state: 'failed',
+      failureReason: 'rejected',
+      finishedAt: new Date().toISOString(),
+      lastError: String(error.message || 'A DPS não foi autorizada.').slice(0, 1500),
+      ...(Number.isInteger(error.upstreamStatus) ? { upstreamStatus: error.upstreamStatus } : {}),
+      upstreamMessages: (Array.isArray(error.upstreamMessages) ? error.upstreamMessages : [])
+        .filter(message => typeof message === 'string').slice(0, 20).map(message => message.slice(0, 500))
+    };
+    try { await saveRecord(record.invoiceId, failedRecord); } catch { /* mantém registro anterior */ }
+  };
   const data = await resolveInvoiceNfseData(invoiceId, dependencies);
   const existing = await getRecord(data.invoice.id, config.environment);
   if (existing?.state === 'issued') return publicResult(existing, false, certificateMode);
@@ -383,7 +403,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
           };
           try { await saveRecord(data.invoice.id, reviewRecord); } catch { /* mantém processing */ }
         } else if (error.receivedResponse === true) {
-          try { await release(data.invoice.id, config.environment); } catch { /* mantém registro */ }
+          await saveRejected(processingRecord, error);
         }
         throw error;
       }
@@ -481,8 +501,9 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
         reviewedAt: new Date().toISOString()
       };
       try { await saveRecord(data.invoice.id, reviewRecord); } catch { /* mantém processing */ }
-    } else if (['claimed', 'queued'].includes(processingRecord.state) ||
-        error.receivedResponse === true) {
+    } else if (error.receivedResponse === true) {
+      await saveRejected(processingRecord, error);
+    } else if (['claimed', 'queued'].includes(processingRecord.state)) {
       try {
         await release(data.invoice.id, config.environment);
       } catch { /* o lock original expira */ }
