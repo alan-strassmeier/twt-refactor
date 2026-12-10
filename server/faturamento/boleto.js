@@ -25,6 +25,8 @@ const {
   queryItauBankSlips
 } = require('./itau');
 const { renderItauBankSlipPdf } = require('./itau-boleto-pdf');
+const { itauBankSlipInstructions } = require('./itau-boleto-instructions');
+const { TWT_ITAU_LATE_PAYMENT_TERMS, twtItauLatePaymentPayload } = require('./twt-itau-terms');
 const { renderBradescoBankSlipPdf } = require('./bradesco-boleto-pdf');
 const store = require('./boleto-store');
 const billingStore = require('./cobranca-store');
@@ -372,7 +374,8 @@ const itauBankSlipPayload = (billing, config) => {
       codigo_aceite: config.acceptance,
       ...(billing.issuedAt ? { data_emissao: billing.issuedAt } : {}),
       pagamento_parcial: false,
-      desconto_expresso: false
+      desconto_expresso: false,
+      ...twtItauLatePaymentPayload(billing.issuerCnpj)
     }
   };
 };
@@ -452,7 +455,8 @@ const readyRecordFromBankResponse = ({
   bankResponse,
   now,
   isItau,
-  isBradesco = false
+  isBradesco = false,
+  latePaymentTerms = null
 }) => {
   const itauDetail = payload?.dado_boleto?.dados_individuais_boleto?.[0] || {};
   const responseAmount = Number(bankResponse.amount);
@@ -481,7 +485,10 @@ const readyRecordFromBankResponse = ({
       acceptance: config.acceptance,
       species: config.species,
       speciesLabel: 'DS',
-      instructions: `Referente à fatura ${billing.invoiceId}. Não aceitar pagamento após o vencimento.`
+      ...(latePaymentTerms ? { latePaymentTerms } : {}),
+      instructions: isTwtIssuer(billing.issuerCnpj)
+        ? itauBankSlipInstructions({ ...billing, latePaymentTerms })
+        : `Referente à fatura ${billing.invoiceId}. Não aceitar pagamento após o vencimento.`
     } : {}),
     ...(isBradesco ? {
       beneficiaryName: bankResponse.beneficiaryName || config.beneficiaryName,
@@ -917,7 +924,11 @@ const generateInvoiceBankSlip = async (invoiceId, dependencies = {}) => {
       bankResponse: { ...bankResponse, id: bankSlipId },
       now,
       isItau,
-      isBradesco
+      isBradesco,
+      // Somente um POST novo aceito recebeu estas condições. Boletos antigos
+      // recuperados pela consulta não devem aparentar encargos não enviados.
+      latePaymentTerms: isItau && isTwtIssuer(billing.issuerCnpj)
+        ? { ...TWT_ITAU_LATE_PAYMENT_TERMS } : null
     });
     await save(billing.invoiceId, readyRecord);
     return publicRecord(readyRecord, true);

@@ -1,5 +1,6 @@
 const PDFDocument = require('pdfkit');
 const bwipjs = require('bwip-js');
+const { itauBankSlipInstructions } = require('./itau-boleto-instructions');
 
 const PAGE = { width: 595.28, height: 841.89, margin: 24 };
 const CONTENT_WIDTH = PAGE.width - (PAGE.margin * 2);
@@ -161,6 +162,8 @@ const drawCommonRows = (doc, y, record, compact = false) => {
 };
 
 const renderItauBankSlipPdf = async (record) => {
+  const instructions = itauBankSlipInstructions(record);
+  const multilineInstructions = Boolean(record.latePaymentTerms?.version === 1);
   const barCode = digits(record?.barCode);
   const digitableLine = digits(record?.digitableLine);
   if (barCode.length !== 44 || ![47, 48].includes(digitableLine.length)) {
@@ -209,11 +212,13 @@ const renderItauBankSlipPdf = async (record) => {
     y += 29;
     drawField(doc, x, y, w, 31, 'Endereço do pagador', payerAddress(record.payer));
     y += 31;
-    drawField(doc, x, y, w, 34, 'Instruções de responsabilidade do beneficiário',
-      safeText(record.instructions, 'Referente à fatura indicada. Não aceitar pagamento após a data limite.'), {
-        fontSize: 7.5
+    const receiptInstructionHeight = multilineInstructions ? 50 : 34;
+    drawField(doc, x, y, w, receiptInstructionHeight, 'Instruções de responsabilidade do beneficiário',
+      instructions, {
+        fontSize: 7.5,
+        preserveLines: multilineInstructions
       });
-    y += 34;
+    y += receiptInstructionHeight;
     doc.font('Helvetica').fontSize(6.5).fillColor('#486581')
       .text('Autenticação mecânica', x, y + 5, { width: w, align: 'right' });
 
@@ -222,8 +227,9 @@ const renderItauBankSlipPdf = async (record) => {
     y = drawCommonRows(doc, 340, record);
     const instructionWidth = w - 150;
     drawField(doc, x, y, instructionWidth, 89, 'Instruções (texto de responsabilidade do beneficiário)',
-      safeText(record.instructions, 'Referente à fatura indicada. Não aceitar pagamento após a data limite.'), {
-        fontSize: 8
+      instructions, {
+        fontSize: 8,
+        preserveLines: multilineInstructions
       });
     drawField(doc, x + instructionWidth, y, 150, 30, 'Vencimento', formatDate(record.dueAt), {
       bold: true,

@@ -26,6 +26,34 @@ Os URLs Itaú padrão são os mesmos já usados para a DSL. Somente se o Itaú i
 
 Não armazene segredos, certificados, tokens ou dados completos de boletos no Git.
 
+## Instruções após vencimento
+
+O PDF TWT Itaú não imprime mais a proibição de pagamento após o vencimento.
+Isso vale também ao abrir novamente um boleto TWT salvo com a instrução antiga,
+sem alterar o registro bancário, a linha digitável, o valor ou o vencimento.
+O texto orienta consultar o valor atualizado conforme as condições registradas
+no banco. A DSL e o Bradesco mantêm suas instruções anteriores.
+
+Novos boletos TWT Itaú enviam juros **diários de 0,15%** (`codigo_tipo_juros=91`)
+e multa **de 3%** (`codigo_tipo_multa=02`), a partir do primeiro dia após o
+vencimento. Os percentuais seguem o formato Itaú de 7 inteiros e 5 decimais
+sem separador: `000000015000` e `000000300000`, respectivamente.
+O critério de dias úteis/corridos para o cálculo de juros depende do cadastro
+do beneficiário no Itaú; conferir esse cadastro na homologação.
+
+O PDF de uma nova emissão aceita mostra essas condições e as mensagens
+"NAO SAO ACEITOS PAGAMENTOS VIA DEPOSITO,TED OU PIX" e
+"SUJEITO A PROTESTO 5 DIAS APOS VENCIMENTO". A última é apenas um aviso impresso:
+não enviamos instrução de protesto automático. Cinco dias não é interpretado
+como limite para aceitar pagamento. O limite bancário não é sobrescrito.
+
+**Remover a instrução do PDF não altera um título existente no Itaú.** As
+condições enviadas ficam gravadas no novo registro local. Boletos legados,
+incluindo a 12104, não passam a exibir juros/multa como se tivessem sido
+registrados: permanecem com orientação de consultar o valor atualizado.
+Para alterar os encargos desses títulos é necessária uma instrução bancária
+apropriada, não uma nova emissão. Nenhuma alteração é feita automaticamente.
+
 ## Simulação antes do corte
 
 Enquanto `ITAU_TWT_BOLETO_STAGE=validacao` (ou ausente), o modal de documentos
