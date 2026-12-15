@@ -61,6 +61,7 @@ const material = () => {
 };
 
 const dependencies = () => ({
+  getSefinClock: async () => new Date('2026-12-10T12:00:00Z'),
   config: { environment: 'production', environmentType: '1', certificateMode: 'a1',
     series: '81001', initialNumber: 0, applicationVersion: 'TWT_TEST', ...material() },
   requestExactInvoice: async () => ({ invoice: { fatura: 12104, cnpj_cliente: '07843144000159',
@@ -107,4 +108,54 @@ test('A1 mantém transmissão incerta em revisão em vez de rejeição definitiv
     postDps: async () => { throw Object.assign(new Error('Timeout'), { ambiguousNfseState: true }); }
   }), /Timeout/);
   assert.equal(record.state, 'review');
+});
+
+test('comparação real do E0008 fica disponível no status autenticado sem reenviar DPS', async () => {
+  let record = null;
+  let posts = 0;
+  const deps = { ...dependencies(), getNfseRecord: async () => record,
+    claimNfse: async (_id, value) => { record = value; return true; },
+    saveNfseRecord: async (_id, value) => { record = value; },
+    postDps: async xml => postDps(xml, { config: { baseUrl: 'https://example.test' }, request: async () => {
+      posts += 1;
+      return { statusCode: 400, headers: { date: 'Thu, 10 Dec 2026 12:00:01 GMT' },
+        body: Buffer.from(JSON.stringify({ dataHoraProcessamento: '2026-12-10T08:57:00-03:00',
+          erros: [{ codigo: 'E0008', descricao: 'Emissão posterior' }] })) };
+    } })
+  };
+  await assert.rejects(issueInvoiceNfse('12104', deps), /E0008/);
+  assert.equal(record.state, 'failed');
+  assert.equal(record.competence, '2026-12-10');
+  const result = await getInvoiceNfseStatus('12104', deps);
+  assert.equal(result.timing.dpsIssuedAt, '2026-12-10T08:58:00-03:00');
+  assert.equal(result.timing.processingAt, '2026-12-10T08:57:00-03:00');
+  assert.equal(result.timing.emissionAheadOfProcessingMs, 60000);
+  assert.equal(posts, 1);
+});
+
+test('falha na leitura do relógio não reserva, não envia e preserva rejeição anterior', async () => {
+  const previous = { state: 'failed', lastError: 'E0008' };
+  const deps = { ...dependencies(), getNfseRecord: async () => previous,
+    getSefinClock: async () => { throw Object.assign(new Error('Relógio indisponível'), { statusCode: 503 }); },
+    releaseNfseClaim: async () => assert.fail('Não apagar rejeição'),
+    claimNfse: async () => assert.fail('Não adquirir novo lock'),
+    reserveDpsNumber: async () => assert.fail('Não reservar número'),
+    postDps: async () => assert.fail('Não transmitir')
+  };
+  await assert.rejects(issueInvoiceNfse('12104', deps), /Relógio indisponível/);
+  assert.equal(previous.lastError, 'E0008');
+});
+
+test('relógio não participa da reutilização de nota emitida ou liberação de resultado incerto', async () => {
+  for (const state of ['issued', 'processing', 'review']) {
+    const deps = { ...dependencies(), getNfseRecord: async () => ({ state, invoiceId: '12104',
+      dpsId: 'DPS_EXISTENTE', competence: '2026-12-10' }),
+      getSefinClock: async () => assert.fail('Não consultar relógio para nova emissão'),
+      getDps: async () => null,
+      releaseNfseClaim: async () => assert.fail('Não liberar nota existente'),
+      claimNfse: async () => assert.fail('Não criar DPS'),
+      postDps: async () => assert.fail('Não transmitir') };
+    if (state === 'issued') assert.equal((await issueInvoiceNfse('12104', deps)).created, false);
+    else await assert.rejects(issueInvoiceNfse('12104', deps), error => error.statusCode === 409);
+  }
 });

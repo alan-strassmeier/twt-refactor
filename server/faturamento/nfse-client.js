@@ -1,5 +1,6 @@
 const https = require('node:https');
 const { gzipSync, gunzipSync } = require('node:zlib');
+const { responseTiming } = require('./nfse-timing');
 
 const RESPONSE_MAX_BYTES = 4 * 1024 * 1024;
 const XML_MAX_BYTES = 2 * 1024 * 1024;
@@ -144,13 +145,39 @@ const decodeAuthorizedXml = (payload) => {
   return xml;
 };
 
+// Read-only request to the same HTTPS origin. HTTP Date is a clock reference,
+// not proof of the fiscal backend's processing time (recorded separately).
+const getSefinClock = async (options = {}) => {
+  const request = options.request || httpsRequest;
+  const started = Date.now();
+  let result;
+  try {
+    result = await request({ url: endpointUrl(options.config, '/nfse'), method: 'HEAD',
+      headers: { 'Cache-Control': 'no-cache' },
+      config: { ...options.config, requestTimeoutMs: 5000 } });
+  } catch {
+    throw Object.assign(new Error('Não foi possível conferir o relógio da SEFIN. Nenhuma DPS foi enviada; tente novamente.'),
+      { statusCode: 503, expose: true });
+  }
+  const date = Date.parse(result.headers?.date);
+  const age = Number(result.headers?.age || 0);
+  if (result.statusCode >= 500 || (result.statusCode >= 300 && result.statusCode < 400) ||
+      !Number.isFinite(date) || !Number.isFinite(age) || age < 0 || age > 0 || Date.now() - started > 10000) {
+    throw Object.assign(new Error('Referência de horário da SEFIN ausente ou desatualizada. Nenhuma DPS foi enviada.'),
+      { statusCode: 503, expose: true });
+  }
+  return new Date(date);
+};
+
 const postDps = async (signedXml, options = {}) => {
   const config = options.config;
   const request = options.request || httpsRequest;
   const payload = JSON.stringify({
     dpsXmlGZipB64: gzipSync(Buffer.from(signedXml, 'utf8')).toString('base64')
   });
-  const result = await request({
+  const requestStartedAt = new Date().toISOString();
+  let result;
+  try { result = await request({
     url: endpointUrl(config, '/nfse'),
     method: 'POST',
     headers: {
@@ -159,23 +186,31 @@ const postDps = async (signedXml, options = {}) => {
     },
     body: payload,
     config
-  });
+  }); } catch (error) {
+    error.timing = responseTiming(signedXml, null, null, requestStartedAt, new Date().toISOString());
+    throw error;
+  }
+  const responseReceivedAt = new Date().toISOString();
   let response;
   try { response = parseJsonResponse(result); } catch (error) {
+    error.timing = responseTiming(signedXml, result, null, requestStartedAt, responseReceivedAt);
     if (result.statusCode === 408 || result.statusCode >= 500 ||
         (result.statusCode >= 200 && result.statusCode < 300)) error.ambiguousNfseState = true;
     throw error;
   }
+  const timing = responseTiming(signedXml, result, response, requestStartedAt, responseReceivedAt);
   if (result.statusCode !== 201 && result.statusCode !== 200) {
     const error = upstreamError(result, response, 'A DPS foi recusada pela NFS-e Nacional.');
+    error.timing = timing;
     if (result.statusCode === 408 || result.statusCode >= 500) {
       error.ambiguousNfseState = true;
     }
     throw error;
   }
   try {
-    return { ...response, xml: decodeAuthorizedXml(response) };
+    return { ...response, xml: decodeAuthorizedXml(response), timing };
   } catch (error) {
+    error.timing = timing;
     error.ambiguousNfseState = true;
     throw error;
   }
@@ -206,5 +241,6 @@ module.exports = {
   responseMessages,
   decodeAuthorizedXml,
   postDps,
+  getSefinClock,
   getDps
 };

@@ -647,6 +647,20 @@ notas emitidas são reutilizadas e resultados incertos permanecem em recuperaç�
 com o mesmo identificador, preservando a proteção contra duplicidade. Rejeições
 confirmadas podem passar pelo fluxo normal de nova tentativa após a publicação.
 
+No modo A1, antes de qualquer nova reserva, uma requisição somente `HEAD` ao mesmo
+endereço HTTPS da SEFIN confere o cabeçalho `Date`. A emissão usa o menor instante
+entre o relógio local e essa referência, menos a margem de dois minutos; se a
+referência estiver indisponível/cacheada, nenhuma DPS é enviada. O `Date` HTTP não
+é tratado como horário fiscal de processamento. A resposta/registro da tentativa
+guarda somente metadados permitidos em `timing`: `dpsIssuedAt` extraído do XML
+realmente transmitido, `processingAt` informado pela SEFIN, `sefinHttpDate`, início
+e fim da requisição. `emissionAheadOfProcessingMs` compara os instantes com seus
+fusos; valor positivo indica emissão posterior ao processamento. Quando a SEFIN
+não informa `dataHoraProcessamento`, a comparação fica ausente, sem inventar um
+horário a partir do cabeçalho. Esses dados são acessíveis no status autenticado da
+NFS-e, sem retornar XML/credenciais. Tentativas anteriores sem `timing` não podem
+ser reconstruídas retrospectivamente. O diagnóstico não provoca nova emissão.
+
 Mantenha `NFSE_ENVIRONMENT=homologation` durante a validação. O ambiente de
 produção só deve ser ativado depois dos testes, da definição da série exclusiva
 e da confirmação das permissões do certificado. A URL oficial é escolhida pelo

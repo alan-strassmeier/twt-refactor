@@ -4,9 +4,10 @@ const { requestExactInvoice, fetchCompany } = require('./invoice-pdf');
 const { findDoccobForInvoice } = require('./r2-doccob');
 const { TWT_ISSUER_CNPJ, isTwtIssuer } = require('./billing-rules');
 const { nfseConfig } = require('./nfse-config');
-const { buildDpsXml, signDpsXml } = require('./nfse-xml');
+const { buildDpsXml, signDpsXml, dateTimeInZone } = require('./nfse-xml');
 const { safeDpsIssuedAt } = require('./nfse-issued-at');
-const { postDps, getDps } = require('./nfse-client');
+const { postDps, getDps, getSefinClock } = require('./nfse-client');
+const { cleanTiming } = require('./nfse-timing');
 const store = require('./nfse-store');
 const storage = require('./nfse-storage');
 
@@ -145,6 +146,7 @@ const publicPreview = (data, record = null) => ({
   nfseNumber: record?.nfseNumber || '',
   issuedAt: record?.processedAt || '',
   message: record?.lastError || '',
+  ...(record?.timing ? { timing: cleanTiming(record.timing) } : {}),
   ...(Number.isInteger(record?.upstreamStatus) ? { upstreamStatus: record.upstreamStatus } : {}),
   ...(Array.isArray(record?.upstreamMessages) ? { details: record.upstreamMessages } : {})
 });
@@ -201,6 +203,7 @@ const publicResult = (record, created = false, certificateMode = '') => ({
   environment: record.environment || '',
   certificateMode: certificateMode || record.certificateMode || '',
   message: record.lastError || '',
+  ...(record.timing ? { timing: cleanTiming(record.timing) } : {}),
   ...(Number.isInteger(record.upstreamStatus) ? { upstreamStatus: record.upstreamStatus } : {}),
   ...(Array.isArray(record.upstreamMessages) ? { details: record.upstreamMessages } : {}),
   pdfUrl: record.state === 'issued'
@@ -334,6 +337,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
       failureReason: 'rejected',
       finishedAt: new Date().toISOString(),
       lastError: String(error.message || 'A DPS não foi autorizada.').slice(0, 1500),
+      timing: cleanTiming({ ...record.timing, ...error.timing }),
       ...(Number.isInteger(error.upstreamStatus) ? { upstreamStatus: error.upstreamStatus } : {}),
       upstreamMessages: (Array.isArray(error.upstreamMessages) ? error.upstreamMessages : [])
         .filter(message => typeof message === 'string').slice(0, 20).map(message => message.slice(0, 500))
@@ -389,7 +393,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
       try {
         const response = await submitDps(signedXml, { config });
         const issued = await finalizeAuthorizedDocument({
-          record: processingRecord,
+          record: { ...processingRecord, timing: cleanTiming({ ...processingRecord.timing, ...response.timing }) },
           response,
           xml: response.xml
         }, dependencies);
@@ -398,6 +402,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
         if (error.ambiguousNfseState) {
           const reviewRecord = {
             ...processingRecord,
+            timing: cleanTiming({ ...processingRecord.timing, ...error.timing }),
             state: 'review',
             reviewReason: 'upstream',
             reviewedAt: new Date().toISOString()
@@ -416,7 +421,10 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
     throw generationConflict();
   }
   // Check only after recovering/reusing existing documents, before any new claim/number.
-  const issuedAt = safeDpsIssuedAt(data.invoice.competence, dependencies.now ?? new Date());
+  const sefinTime = certificateMode === 'a1'
+    ? await (dependencies.getSefinClock || getSefinClock)({ config })
+    : undefined;
+  const issuedAt = safeDpsIssuedAt(data.invoice.competence, dependencies.now ?? new Date(), sefinTime);
   if (existing?.state === 'failed') {
     await release(data.invoice.id, config.environment);
   }
@@ -485,10 +493,13 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
       dpsNumber,
       dpsSeries: config.series,
       environment: config.environment,
+      timing: cleanTiming({ dpsIssuedAt: dateTimeInZone(issuedAt),
+        sefinHttpDate: sefinTime?.toISOString() }),
       startedAt: new Date().toISOString()
     };
     await saveRecord(data.invoice.id, processingRecord);
     const response = await submitDps(signedXml, { config });
+    processingRecord.timing = cleanTiming({ ...processingRecord.timing, ...response.timing });
     const issued = await finalizeAuthorizedDocument({
       record: processingRecord,
       response,
@@ -499,6 +510,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
     if (error.ambiguousNfseState) {
       const reviewRecord = {
         ...processingRecord,
+        timing: cleanTiming({ ...processingRecord.timing, ...error.timing }),
         state: 'review',
         reviewReason: 'upstream',
         reviewedAt: new Date().toISOString()

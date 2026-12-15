@@ -12,6 +12,7 @@ const {
   getIssuedNfseXml
 } = require('../../server/faturamento/nfse');
 const { nfseConfig } = require('../../server/faturamento/nfse-config');
+const { cleanTiming } = require('../../server/faturamento/nfse-timing');
 const {
   authenticateNfseAgent,
   claimAgentJob,
@@ -61,7 +62,8 @@ const handleIssuance = async (req, res) => {
         ? 'Não foi possível concluir a emissão da NFS-e.'
         : error.message,
       ...(Array.isArray(error.upstreamMessages) ? { details: error.upstreamMessages } : {}),
-      ...(Number.isInteger(error.upstreamStatus) ? { upstreamStatus: error.upstreamStatus } : {})
+      ...(Number.isInteger(error.upstreamStatus) ? { upstreamStatus: error.upstreamStatus } : {}),
+      ...(error.timing ? { timing: cleanTiming(error.timing) } : {})
     });
   }
 };

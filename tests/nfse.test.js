@@ -502,6 +502,7 @@ test('emite uma vez, guarda o XML autorizado e reaproveita o vínculo da fatura'
     },
     saveNfseRecord: async (_invoiceId, value) => { record = value; },
     releaseNfseClaim: async () => { record = null; },
+    getSefinClock: async () => new Date('2026-08-11T15:00:00Z'),
     reserveDpsNumber: async () => 63,
     postDps: async (signedXml) => {
       transmissions += 1;
@@ -704,6 +705,7 @@ test('modo A1 descarta recuperação A3 somente após confirmar que a DPS não e
       record = value;
       return true;
     },
+    getSefinClock: async () => new Date('2026-08-11T15:00:00Z'),
     reserveDpsNumber: async () => {
       reservations += 1;
       return 64;
