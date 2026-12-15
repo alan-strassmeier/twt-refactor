@@ -90,8 +90,44 @@ const failedDeliveryStatuses = new Set([
 ]);
 const pendingDeliveryStatuses = new Set(['accepted', 'submitted']);
 
+const collectionLogTime = log => {
+  const time = Date.parse(log?.createdAt || '');
+  return Number.isFinite(time) ? time : 0;
+};
+
+const currentCollectionLogs = logs => {
+  // History stays intact. The summary only uses the latest state per recipient.
+  // In an ambiguous timestamp tie, keep failures visible rather than infer delivery.
+  const rank = log => failedDeliveryStatuses.has(log.status) ? 5
+    : log.status === 'waiting_contacts' ? 4 : log.status === 'resolved' ? 3
+      : log.status === 'delivered' ? 2 : pendingDeliveryStatuses.has(log.status) ? 1 : 0;
+  const latest = new Map();
+  const ordered = [...logs].sort((left, right) =>
+    collectionLogTime(right) - collectionLogTime(left) || rank(right) - rank(left));
+  for (const log of ordered) {
+    const email = String(log.email || '').trim().toLowerCase();
+    const key = email ? `email:${email}` : log.clientReference ? `reference:${log.clientReference}` : 'processing';
+    if (!latest.has(key)) latest.set(key, log);
+  }
+  const deliveries = [...latest.entries()].filter(([key]) => key !== 'processing').map(([, log]) => log);
+  const general = latest.get('processing');
+  const newestDelivery = Math.max(-1, ...deliveries.map(collectionLogTime));
+  // A later actual send supersedes an old pre-send failure (e.g. rejected NFS-e).
+  if (general && collectionLogTime(general) >= newestDelivery) deliveries.push(general);
+  return deliveries;
+};
+
 const collectionState = (logs = []) => {
   if (!logs.length) return controlState('not_sent', 'Não enviada', 'neutral');
+  logs = currentCollectionLogs(logs);
+  const deliveryLogs = logs.filter((log) => log.email || log.clientReference);
+  const hasDelivered = deliveryLogs.some((log) => log.status === 'delivered');
+  if (hasDelivered && logs.every((log) => log.status === 'delivered')) {
+    return controlState('delivered', 'Entregue', 'success');
+  }
+  if (hasDelivered) {
+    return controlState('partial', 'Entrega parcial', 'warning');
+  }
   if (logs.some((log) => failedDeliveryStatuses.has(log.status))) {
     return controlState('failed', 'Falha no envio', 'danger');
   }
@@ -101,13 +137,6 @@ const collectionState = (logs = []) => {
   if (logs.some((log) => log.status === 'resolved')) {
     return controlState('resolved', 'Ocorrência encerrada', 'neutral',
       'Encerrar um alerta não confirma a entrega nem reenvia o e-mail.');
-  }
-  const deliveryLogs = logs.filter((log) => log.email || log.clientReference);
-  if (deliveryLogs.length && deliveryLogs.every((log) => log.status === 'delivered')) {
-    return controlState('delivered', 'Entregue', 'success');
-  }
-  if (deliveryLogs.some((log) => log.status === 'delivered')) {
-    return controlState('partial', 'Entrega parcial', 'warning');
   }
   if (logs.some((log) => pendingDeliveryStatuses.has(log.status))) {
     return controlState('sent', 'Enviada', 'info', 'Aguardando confirmação de entrega.');
