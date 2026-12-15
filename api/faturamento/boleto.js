@@ -4,7 +4,7 @@ const {
   hasSameOrigin,
   sendJson
 } = require('../../server/faturamento/http');
-const { generateInvoiceBankSlip } = require('../../server/faturamento/boleto');
+const { generateInvoiceBankSlip, validateTwtItauInvoice } = require('../../server/faturamento/boleto');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -23,7 +23,13 @@ module.exports = async (req, res) => {
 
   try {
     const body = await parseJsonBody(req, 1024);
-    const result = await generateInvoiceBankSlip(body.id);
+    if (body.action !== undefined && body.action !== 'validate-twt-itau') {
+      sendJson(res, 422, { message: 'Ação de boleto inválida.' });
+      return;
+    }
+    const result = body.action === 'validate-twt-itau'
+      ? await validateTwtItauInvoice(body.id)
+      : await generateInvoiceBankSlip(body.id);
     sendJson(res, result.created ? 201 : 200, {
       ...result,
       ...(result.status === 'ready'
