@@ -506,6 +506,8 @@ test('emite uma vez, guarda o XML autorizado e reaproveita o vínculo da fatura'
     postDps: async (signedXml) => {
       transmissions += 1;
       assert.match(signedXml, /<Signature/);
+      assert.match(signedXml, /<dhEmi>2026-08-11T11:58:00-03:00<\/dhEmi>/);
+      assert.match(signedXml, /<dCompet>2026-07-16<\/dCompet>/);
       return { chaveAcesso: ACCESS_KEY, xml: HOMOLOGATION_XML };
     },
     saveNfseXml: async ({ invoiceId, accessKey, environment, xml }) => {
@@ -524,9 +526,23 @@ test('emite uma vez, guarda o XML autorizado e reaproveita o vínculo da fatura'
   assert.equal(record.state, 'issued');
   assert.equal(transmissions, 1);
 
+  // An already issued document is reused even outside the new-issuance window.
+  dependencies.now = new Date('2026-07-16T03:00:30Z');
   const second = await issueInvoiceNfse('11518', dependencies);
   assert.equal(second.created, false);
   assert.equal(second.status, 'issued');
+  assert.equal(transmissions, 1);
+
+  record = null;
+  let newClaims = 0;
+  let newNumbers = 0;
+  await assert.rejects(issueInvoiceNfse('11518', {
+    ...dependencies,
+    claimNfse: async () => { newClaims += 1; return true; },
+    reserveDpsNumber: async () => { newNumbers += 1; return 64; }
+  }), (error) => error.statusCode === 503 && /janela segura/.test(error.message));
+  assert.equal(newClaims, 0);
+  assert.equal(newNumbers, 0);
   assert.equal(transmissions, 1);
 });
 

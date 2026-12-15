@@ -5,6 +5,7 @@ const { findDoccobForInvoice } = require('./r2-doccob');
 const { TWT_ISSUER_CNPJ, isTwtIssuer } = require('./billing-rules');
 const { nfseConfig } = require('./nfse-config');
 const { buildDpsXml, signDpsXml } = require('./nfse-xml');
+const { safeDpsIssuedAt } = require('./nfse-issued-at');
 const { postDps, getDps } = require('./nfse-client');
 const store = require('./nfse-store');
 const storage = require('./nfse-storage');
@@ -414,6 +415,8 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
     if (recovered) return publicResult(recovered, false, certificateMode);
     throw generationConflict();
   }
+  // Check only after recovering/reusing existing documents, before any new claim/number.
+  const issuedAt = safeDpsIssuedAt(data.invoice.competence, dependencies.now ?? new Date());
   if (existing?.state === 'failed') {
     await release(data.invoice.id, config.environment);
   }
@@ -456,7 +459,7 @@ const issueInvoiceNfse = async (invoiceId, dependencies = {}) => {
       client: data.client,
       invoice: data.invoice,
       dpsNumber,
-      issuedAt: dependencies.now || new Date()
+      issuedAt
     });
     if (certificateMode === 'agent') {
       processingRecord = {

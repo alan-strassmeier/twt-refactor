@@ -638,6 +638,15 @@ O modo `agent` permanece apenas para compatibilidade com o fluxo A3 anterior. Se
 for necessário reativá-lo, configure `NFSE_AGENT_TOKEN` com pelo menos 32
 caracteres e siga `nfse-a3-agent/`.
 
+Para evitar E0008 por diferença entre relógios, novas DPS usam `dhEmi` com margem
+de dois minutos, no fuso `America/Sao_Paulo`. `dCompet` continua sendo a competência
+original da fatura. Se a margem colocar a emissão antes da competência (por exemplo,
+nos dois primeiros minutos do dia), a operação retorna uma orientação para tentar
+novamente, sem reservar número nem transmitir. O ajuste não reescreve DPS existentes:
+notas emitidas são reutilizadas e resultados incertos permanecem em recuperação,
+com o mesmo identificador, preservando a proteção contra duplicidade. Rejeições
+confirmadas podem passar pelo fluxo normal de nova tentativa após a publicação.
+
 Mantenha `NFSE_ENVIRONMENT=homologation` durante a validação. O ambiente de
 produção só deve ser ativado depois dos testes, da definição da série exclusiva
 e da confirmação das permissões do certificado. A URL oficial é escolhida pelo
