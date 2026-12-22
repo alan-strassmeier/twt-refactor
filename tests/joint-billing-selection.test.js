@@ -35,6 +35,7 @@ class Element {
   }
   closest(tag) { return this.tagName === tag ? this : this.parent?.closest(tag); }
   focus() {}
+  scrollIntoView() { this.scrolledIntoView = true; }
 }
 
 const setup = (request = () => assert.fail('Selection must not make network requests')) => {
@@ -48,7 +49,7 @@ const setup = (request = () => assert.fail('Selection must not make network requ
     addEventListener() {}, body: new Element('body')
   };
   const source = fs.readFileSync(path.join(__dirname, '../faturamento/cobranca.js'), 'utf8')
-    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices, loadJointCteNumbers }; })();');
+    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices, loadJointCteNumbers, searchJointCte }; })();');
   const sandbox = { document, window: { addEventListener() {} }, URLSearchParams, Intl, console,
     fetch: request };
   vm.runInNewContext(source, sandbox);
@@ -120,6 +121,78 @@ test('falha de CT-es não bloqueia envio nem muda o resumo financeiro', async ()
   await api.loadJointCteNumbers(data);
   assert.equal(api.elements.jointRows.children[0].children[1].textContent, 'Consulta indisponível');
   assert.equal(api.elements.jointSendButton.disabled, false);
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+});
+
+test('pesquisa exata por CT-e seleciona a fatura, rola até ela e preserva outras seleções', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0', '15385-0'];
+  data.invoices[1].cteNumbers = ['154440-0'];
+  data.invoices[2].cteNumbers = [];
+  api.state.jointExcludedIds.add('101');
+  api.state.jointExcludedIds.add('103');
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '00015444';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102']);
+  assert.equal(api.elements.jointRows.children[0].scrolledIntoView, true);
+  assert.equal(api.elements.jointRows.children[0].classes.has('joint-billing-cte-match'), true);
+  assert.match(api.elements.jointCteSearchResult.textContent, /Fatura 101 localizada e selecionada/);
+  assert.match(summaryText(api), /R\$ 20,00/);
+  api.elements.jointCteSearchInput.value = '15385-0';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102']);
+});
+
+test('CT-e em várias faturas pede escolha em vez de marcar todas automaticamente', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices.forEach(invoice => { invoice.cteNumbers = ['15385-0']; api.state.jointExcludedIds.add(invoice.id); });
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15385';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), []);
+  const result = api.elements.jointCteSearchResult.children;
+  assert.match(result[0].textContent, /3 faturas/);
+  result[2].listeners.click();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['102']);
+});
+
+test('pesquisa por CT-e não contorna bloqueio nem seleciona envio de resultado incerto', () => {
+  const api = setup();
+  const data = preview();
+  Object.assign(data.invoices[0], { cteNumbers: ['15444-0'], blocked: true, blockKind: 'manual' });
+  Object.assign(data.invoices[1], { cteNumbers: ['15385-0'], sendReview: true });
+  data.invoices.forEach(invoice => api.state.jointExcludedIds.add(invoice.id));
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444';
+  api.searchJointCte();
+  assert.equal(api.elements.jointSendButton.disabled, true);
+  assert.match(api.elements.jointCteSearchResult.textContent, /bloqueio de envio permanece/);
+  api.elements.jointCteSearchInput.value = '15385-0';
+  api.searchJointCte();
+  assert.equal(api.state.jointExcludedIds.has('102'), true);
+  assert.match(api.elements.jointCteSearchResult.textContent, /não pode ser selecionada/);
+});
+
+test('pesquisa distingue carregamento, falha, ausência e formato inválido sem alterar seleção', () => {
+  const api = setup();
+  const data = preview();
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444';
+  api.searchJointCte();
+  assert.match(api.elements.jointCteSearchResult.textContent, /ainda estão carregando/);
+  data.invoices.forEach(invoice => { invoice.cteLookupFailed = true; });
+  api.searchJointCte();
+  assert.match(api.elements.jointCteSearchResult.textContent, /Algumas consultas.*falharam/);
+  data.invoices.forEach(invoice => { invoice.cteLookupFailed = false; invoice.cteNumbers = ['15444-1']; });
+  api.elements.jointCteSearchInput.value = '15444-0';
+  api.searchJointCte();
+  assert.match(api.elements.jointCteSearchResult.textContent, /não encontrado nas faturas listadas/);
+  api.elements.jointCteSearchInput.value = '<script>15444</script>';
+  api.searchJointCte();
+  assert.match(api.elements.jointCteSearchResult.textContent, /Informe o número completo/);
   assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
 });
 

@@ -19,6 +19,9 @@
     jointCompany: document.getElementById('jointBillingCompany'),
     jointRecipients: document.getElementById('jointBillingRecipients'),
     jointTotal: document.getElementById('jointBillingTotal'),
+    jointCteSearchForm: document.getElementById('jointBillingCteSearchForm'),
+    jointCteSearchInput: document.getElementById('jointBillingCteSearchInput'),
+    jointCteSearchResult: document.getElementById('jointBillingCteSearchResult'),
     jointRows: document.getElementById('jointBillingRows'),
     jointSelectAll: document.getElementById('jointBillingSelectAll'),
     jointRefreshButton: document.getElementById('refreshJointBillingButton'),
@@ -911,6 +914,75 @@
     return result.totalBytes;
   };
 
+  const parseJointCteNumber = (value) => {
+    const match = String(value || '').trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    return match ? { number: match[1].replace(/^0+(?=\d)/, ''),
+      suffix: match[2] === undefined ? null : match[2].replace(/^0+(?=\d)/, '') } : null;
+  };
+
+  const selectJointCteInvoice = (preview, invoice) => {
+    if (state.loading || state.jointPreview !== preview) return;
+    const input = [...elements.jointRows.querySelectorAll('[data-joint-invoice-id]')]
+      .find((item) => item.dataset.jointInvoiceId === invoice.id);
+    if (!input) return;
+    for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    const row = input.closest('tr');
+    row.classList.add('joint-billing-cte-match');
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (input.disabled || invoice.sendReview) {
+      elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada, mas não pode ser selecionada: confira o resultado do envio nos logs.`;
+      return;
+    }
+    state.jointExcludedIds.delete(invoice.id);
+    updateJointSelection();
+    input.focus({ preventScroll: true });
+    elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada e selecionada. `
+      + (blocksJointSend(invoice) ? 'O bloqueio de envio permanece; confira o motivo na linha.'
+        : 'As demais seleções foram mantidas. Nenhum e-mail foi enviado.');
+  };
+
+  const searchJointCte = () => {
+    const preview = state.jointPreview;
+    if (!preview || state.loading) return;
+    const query = parseJointCteNumber(elements.jointCteSearchInput.value);
+    elements.jointCteSearchResult.replaceChildren();
+    for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    if (!query || query.number === '0') {
+      elements.jointCteSearchResult.textContent = 'Informe o número completo do CT-e, com ou sem o sufixo (ex.: 15444 ou 15444-0).';
+      return;
+    }
+    const matches = preview.invoices.filter((invoice) => (invoice.cteNumbers || []).some((value) => {
+      const cte = parseJointCteNumber(value);
+      return cte && cte.number === query.number && (query.suffix === null || cte.suffix === query.suffix);
+    }));
+    if (matches.length === 1) return selectJointCteInvoice(preview, matches[0]);
+    if (matches.length > 1) {
+      const prompt = document.createElement('p');
+      prompt.textContent = `CT-e encontrado em ${matches.length} faturas. Escolha qual selecionar:`;
+      elements.jointCteSearchResult.appendChild(prompt);
+      for (const invoice of matches) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'button button-quiet';
+        button.textContent = `Selecionar fatura ${invoice.id}`;
+        button.addEventListener('click', () => selectJointCteInvoice(preview, invoice));
+        elements.jointCteSearchResult.appendChild(button);
+      }
+      return;
+    }
+    const pending = preview.invoices.some((invoice) => !Array.isArray(invoice.cteNumbers) && !invoice.cteLookupFailed);
+    const failed = preview.invoices.some((invoice) => invoice.cteLookupFailed);
+    elements.jointCteSearchResult.textContent = pending
+      ? 'Os CT-es ainda estão carregando. Aguarde e pesquise novamente.'
+      : failed ? 'O CT-e não foi encontrado nos dados disponíveis. Algumas consultas de CT-e falharam; busque a empresa novamente para tentar carregar os vínculos.'
+        : 'CT-e não encontrado nas faturas listadas desta empresa. Confira o número e o CNPJ; a busca não inclui faturas fora desta lista.';
+  };
+
+  elements.jointCteSearchForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    searchJointCte();
+  });
+
   const loadJointCteNumbers = async (preview) => {
     if (!preview.invoices.length) return;
     let result;
@@ -941,6 +1013,8 @@
 
   const loadJointCompany = async (category) => {
     if (state.loading) return;
+    elements.jointCteSearchInput.value = '';
+    elements.jointCteSearchResult.replaceChildren();
     state.jointInitialRetryCategory = null;
     state.jointSendRetry = false;
     state.jointIncludeSent = false;

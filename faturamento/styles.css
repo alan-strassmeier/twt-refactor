@@ -1709,6 +1709,12 @@ body.modal-open {
 
 .joint-billing-ignored { opacity: .6; }
 
+.joint-cte-search-help { grid-column: 1 / -1; color: var(--text-muted, #60758a); }
+.joint-cte-search-result { padding: 0 24px 16px; }
+.joint-cte-search-result:empty { display: none; }
+.joint-cte-search-result .button { margin: 8px 8px 0 0; }
+.joint-billing-cte-match td { background-color: #e5f3ff; }
+
 .joint-billing-selection {
   display: inline-flex;
   align-items: center;

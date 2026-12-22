@@ -236,6 +236,15 @@ não são apresentadas como CT-e. Ausência de vínculo aparece como
 **Não identificado**; falha de consulta, como **Consulta indisponível**.
 Essa informação é apenas visual e não libera nem bloqueia o envio.
 
+O campo **Número do CT-e**, com o botão **Localizar e selecionar**, pesquisa
+o número exato entre os CT-es das faturas da empresa carregada. Aceita o
+número com ou sem sufixo, ignora zeros à esquerda, seleciona a fatura
+correspondente e rola até sua linha sem desmarcar outras faturas. Se houver
+mais de uma correspondência, exige a escolha da fatura. A busca é local,
+não envia e-mails, não consulta novamente a Brudam e preserva os bloqueios.
+Enquanto os vínculos carregam, informa que é necessário aguardar; CT-e
+ausente na lista ou falha da consulta são indicados separadamente.
+
 O botão **Baixar PDFs de cobrança** prepara e baixa os
 documentos consolidados das faturas selecionadas, inclusive as já enviadas,
 sem enviar mensagem nem alterar o histórico. Quando necessário, divide o
