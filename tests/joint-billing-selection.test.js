@@ -59,6 +59,7 @@ const preview = () => ({ company: { name: 'Empresa de teste', cnpj: '12345678000
     id, balance: 10, proof: 'confirmed', snapshot: {}, issuedAt: '2026-12-01', dueAt: '2026-12-10'
   })) });
 const ids = invoices => Array.from(invoices, invoice => invoice.id);
+const summaryText = api => api.elements.jointTotal.textContent.replace(/\u00a0/g, ' ');
 
 test('checkboxes substituem as ações de ignorar e ficam na coluna Envio', () => {
   const api = setup();
@@ -158,4 +159,56 @@ test('nova tentativa mantém o rótulo Enviar selecionadas e a seleção anterio
   assert.equal(api.elements.jointSendButton.textContent, 'Enviar selecionadas');
   assert.match(api.elements.jointSendButton.title, /Tentar novamente/);
   assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102']);
+});
+
+test('total acompanha seleção individual, nenhuma e todas sem incluir desmarcadas', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices.forEach((invoice, index) => { invoice.balance = [10.25, 20.5, 30.75][index]; });
+  api.renderJointPreview(data);
+  assert.match(summaryText(api), /Total selecionado confirmado: R\$ 61,50/);
+  const inputs = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]');
+  inputs[1].checked = false;
+  inputs[1].listeners.change();
+  assert.match(summaryText(api), /2 selecionada.*Total selecionado confirmado: R\$ 41,00/);
+  api.elements.jointSelectAll.checked = false;
+  api.elements.jointSelectAll.listeners.change();
+  assert.match(summaryText(api), /0 selecionada.*Total selecionado: R\$ 0,00/);
+  api.elements.jointSelectAll.checked = true;
+  api.elements.jointSelectAll.listeners.change();
+  assert.match(summaryText(api), /3 selecionada.*Total selecionado confirmado: R\$ 61,50/);
+});
+
+test('valores preliminares e desconhecidos desmarcados não afetam o total selecionado', () => {
+  const api = setup();
+  const data = preview();
+  Object.assign(data.invoices[1], { balance: null, listedBalance: 50, unverified: true });
+  Object.assign(data.invoices[2], { balance: null, listedBalance: null, unverified: true });
+  api.renderJointPreview(data);
+  assert.match(summaryText(api), /Total selecionado preliminar parcial: R\$ 60,00/);
+  const inputs = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]');
+  for (const input of inputs.slice(1)) { input.checked = false; input.listeners.change(); }
+  assert.match(summaryText(api), /1 selecionada.*Total selecionado confirmado: R\$ 10,00/);
+  assert.doesNotMatch(summaryText(api), /preliminar|parcial/);
+});
+
+test('não apresenta total conhecido se todas as selecionadas têm saldo indisponível', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices.forEach(invoice => { invoice.balance = null; invoice.listedBalance = null; });
+  api.renderJointPreview(data);
+  assert.match(summaryText(api), /Total selecionado indisponível/);
+  assert.doesNotMatch(summaryText(api), /R\$/);
+});
+
+test('valor de fatura já enviada só entra no total enquanto sua checkbox está marcada', () => {
+  const api = setup();
+  const data = preview();
+  Object.assign(data.invoices[0], { jointSent: true, balance: 45 });
+  api.renderJointPreview(data);
+  assert.match(summaryText(api), /R\$ 65,00/);
+  const input = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]')[0];
+  input.checked = false;
+  input.listeners.change();
+  assert.match(summaryText(api), /R\$ 20,00/);
 });

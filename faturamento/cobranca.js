@@ -664,13 +664,15 @@
     const downloadable = selectedJointDownloadInvoices();
     const needsRetry = selected.some((invoice) => invoice.prepareError);
     const listed = state.jointPreview?.invoices || [];
-    const amounts = listed.map((invoice) => invoice.balance ?? invoice.listedBalance);
-    const total = amounts.reduce((sum, amount) => sum + (Number(amount) || 0), 0);
-    const preliminary = listed.some((invoice) => invoice.unverified || invoice.balance == null);
-    const incomplete = amounts.some((amount) => amount == null || !Number.isFinite(Number(amount)));
-    const valueLabel = incomplete && amounts.every((amount) => amount == null)
-      ? 'Saldo ainda indisponível'
-      : `${preliminary ? 'Saldo preliminar' : 'Saldo confirmado'}${incomplete ? ' parcial' : ''}: ${formatMoney(total)}`;
+    const amounts = downloadable.map((invoice) => invoice.balance ?? invoice.listedBalance);
+    const knownAmounts = amounts.filter((amount) => amount != null && Number.isFinite(Number(amount)));
+    const total = knownAmounts.reduce((sum, amount) => sum + Number(amount), 0);
+    const preliminary = downloadable.some((invoice) => invoice.unverified || invoice.balance == null);
+    const incomplete = knownAmounts.length < amounts.length;
+    const valueLabel = incomplete && !knownAmounts.length
+      ? 'Total selecionado indisponível'
+      : `Total selecionado${downloadable.length ? preliminary ? ' preliminar' : ' confirmado' : ''}`
+        + `${incomplete ? ' parcial' : ''}: ${formatMoney(total)}`;
     elements.jointTotal.textContent = `${listed.length} fatura(s) em aberto na listagem · `
       + `${downloadable.length} selecionada(s) · ${valueLabel}`;
     const errorCount = selected.filter(needsJointInvoiceData).length;
