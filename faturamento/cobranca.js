@@ -702,6 +702,10 @@
       const ignored = state.jointExcludedIds.has(invoice.id);
       if (ignored) row.classList.add('joint-billing-ignored');
       appendInvoiceNavigationCell(row, invoice.id);
+      const cteCell = appendCell(row, Array.isArray(invoice.cteNumbers)
+        ? invoice.cteNumbers.join(', ') || 'Não identificado'
+        : invoice.cteLookupFailed ? 'Consulta indisponível' : 'Consultando…');
+      cteCell.dataset.jointCteInvoiceId = invoice.id;
       appendCell(row, formatDate(invoice.issuedAt));
       appendCell(row, formatDate(invoice.dueAt));
       const listedAmount = invoice.balance ?? invoice.listedBalance;
@@ -907,6 +911,34 @@
     return result.totalBytes;
   };
 
+  const loadJointCteNumbers = async (preview) => {
+    if (!preview.invoices.length) return;
+    let result;
+    try {
+      result = await requestJson(endpoint('joint-billing-ctes'), {
+        method: 'POST',
+        body: JSON.stringify({ cnpj: preview.company.cnpj,
+          invoices: preview.invoices.map(({ id, issuedAt }) => ({ id, issuedAt })) })
+      });
+      if (!Array.isArray(result.invoices)) throw new Error('Resposta de CT-es inválida.');
+    } catch {
+      result = null;
+    }
+    if (state.jointPreview !== preview) return;
+    const byId = new Map((result?.invoices || []).map((item) => [item.id, item.cteNumbers]));
+    for (const invoice of preview.invoices) {
+      const numbers = byId.get(invoice.id);
+      if (Array.isArray(numbers)) invoice.cteNumbers = numbers;
+      else invoice.cteLookupFailed = true;
+    }
+    // Update metadata only: do not replace checkboxes or restart financial checks.
+    for (const cell of elements.jointRows.querySelectorAll('[data-joint-cte-invoice-id]')) {
+      const invoice = preview.invoices.find((item) => item.id === cell.dataset.jointCteInvoiceId);
+      if (invoice) cell.textContent = Array.isArray(invoice.cteNumbers)
+        ? invoice.cteNumbers.join(', ') || 'Não identificado' : 'Consulta indisponível';
+    }
+  };
+
   const loadJointCompany = async (category) => {
     if (state.loading) return;
     state.jointInitialRetryCategory = null;
@@ -921,6 +953,7 @@
     try {
       const preview = await requestJson(endpoint('joint-billing', { cnpj: category.cnpj, list: '1' }));
       renderJointPreview(preview);
+      void loadJointCteNumbers(preview);
       listed = true;
     } catch (error) {
       if (!listed) {

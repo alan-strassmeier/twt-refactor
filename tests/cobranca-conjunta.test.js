@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   listJointBilling,
+  listJointBillingCtes,
   previewJointBilling,
   refreshJointBillingInvoice,
   prepareJointBillingInvoice,
@@ -100,6 +101,38 @@ test('lista inicial não consulta faturas individuais e mantém cada uma pendent
     mockDependencies());
   assert.equal(refreshed.invoice.unverified, false);
   assert.ok(refreshed.invoice.proof);
+});
+
+test('consulta de CT-es usa somente DOCCOB em lote sem consultas financeiras ou envio', async () => {
+  let calls = 0;
+  const result = await listJointBillingCtes({ cnpj: CNPJ, invoices: [
+    { id: '101', issuedAt: '2026-10-01' }, { id: '102' }
+  ] }, mockDependencies({
+    fetchInvoices: async () => assert.fail('Não deve consultar Brudam'),
+    fetchCurrentInvoice: async () => assert.fail('Não deve consultar situação financeira'),
+    findDoccobsForInvoices: async (query) => {
+      calls++;
+      assert.equal(query.clientCnpj, CNPJ);
+      assert.equal(query.invoices.length, 2);
+      return new Map([['101', { transports: [
+        { cteNumber: '15385-0' }, { cteNumber: '15432-0' },
+        { cteNumber: '15385-0' }, { minuteHint: '99999' }
+      ] }]]);
+    }
+  }));
+  assert.equal(calls, 1);
+  assert.deepEqual(result.invoices, [
+    { id: '101', cteNumbers: ['15385-0', '15432-0'] }, { id: '102', cteNumbers: [] }
+  ]);
+});
+
+test('consulta de CT-es rejeita identificadores inválidos e empresa não cadastrada', async () => {
+  for (const invoices of [[], [{ id: '../101' }], [{ id: '101', issuedAt: 'ontem' }]]) {
+    await assert.rejects(listJointBillingCtes({ cnpj: CNPJ, invoices }, mockDependencies()),
+      { statusCode: 422 });
+  }
+  await assert.rejects(listJointBillingCtes({ cnpj: CNPJ, invoices: [{ id: '101' }] },
+    mockDependencies({ getCategory: async () => null })), { statusCode: 404 });
 });
 
 test('total da listagem inclui faturas em aberto já enviadas em conjunto', async () => {

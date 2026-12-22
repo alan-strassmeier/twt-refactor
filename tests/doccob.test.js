@@ -7,6 +7,7 @@ const {
 const {
   r2ConfigFromEnv,
   findDoccobForInvoice,
+  findDoccobsForInvoices,
   findDoccobInvoicesByTransportReferences
 } = require('../server/faturamento/r2-doccob');
 
@@ -346,6 +347,32 @@ test('prioriza arquivos da data de emissão mesmo fora do corte dos mais recente
   assert.equal(result.invoice.id, '12840');
   assert.equal(result.objectKey, targetKey);
   assert.equal(downloaded[0], targetKey);
+});
+
+test('consulta DOCCOBs em lote lê cada objeto uma vez e respeita CNPJ e fatura', async () => {
+  const cnpj = '12345678000999';
+  const first = cteDoccob.replaceAll('41870054000276', cnpj).replaceAll('11532', '51532');
+  const second = first.replaceAll('51532', '51533');
+  const foreign = first.replaceAll(cnpj, '12345678000888').replaceAll('51532', '51534');
+  let lists = 0;
+  let reads = 0;
+  const storage = {
+    listObjects: async (prefix) => {
+      lists++;
+      assert.ok(prefix.includes(cnpj));
+      return [{ Key: 'combined.txt', LastModified: '2026-08-07' }];
+    },
+    getObject: async () => { reads++; return [first, second, foreign].join('\n'); }
+  };
+  const query = { clientCnpj: cnpj, config: null, storage,
+    invoices: ['51532', '51533', '51534'].map((id) => ({ id })) };
+  const matches = await findDoccobsForInvoices(query);
+  assert.deepEqual([...matches.keys()], ['51532', '51533']);
+  assert.equal(lists, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(matches.get('51532').transports.map((item) => item.cteNumber), ['15122-0', '15127-0']);
+  await findDoccobsForInvoices({ ...query, invoices: [{ id: '51532' }, { id: '51533' }] });
+  assert.equal(lists, 1, 'Reutiliza vínculos em cache sem consultar R2 novamente');
 });
 
 test('só habilita R2 quando todas as credenciais privadas existem', () => {

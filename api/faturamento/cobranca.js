@@ -20,7 +20,7 @@ const { fetchInvoices } = require('../../server/faturamento/brudam');
 const { findDoccobForInvoice } = require('../../server/faturamento/r2-doccob');
 const { getBankSlipRecord } = require('../../server/faturamento/boleto-store');
 const {
-  listJointBilling, previewJointBilling, refreshJointBillingInvoice,
+  listJointBilling, listJointBillingCtes, previewJointBilling, refreshJointBillingInvoice,
   prepareJointBillingInvoice, sendJointBilling, downloadJointBillingPdf, confirmJointDelivery,
   retractJointDeliveryConfirmation
 } = require('../../server/faturamento/cobranca-conjunta');
@@ -983,6 +983,17 @@ const handleResend = async (req, res) => {
   }
 };
 
+const handleJointBillingCtes = async (req, res) => {
+  if (!requireSession(req, res)) return;
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    sendJson(res, 405, { message: 'Método não permitido.' });
+    return;
+  }
+  if (!requireSameOrigin(req, res)) return;
+  sendJson(res, 200, await listJointBillingCtes(await parseJsonBody(req, 100 * 1024)));
+};
+
 const handleJointBilling = async (req, res, query) => {
   if (!requireSession(req, res)) return;
   if (req.method === 'GET') {
@@ -1159,6 +1170,7 @@ module.exports = async (req, res) => {
     if (query.route === 'logs') return await handleLogs(req, res, query);
     if (query.route === 'resend') return await handleResend(req, res);
     if (query.route === 'joint-billing') return await handleJointBilling(req, res, query);
+    if (query.route === 'joint-billing-ctes') return await handleJointBillingCtes(req, res);
     if (query.route === 'joint-billing-refresh') return await handleJointBillingRefresh(req, res);
     if (query.route === 'joint-billing-prepare') return await handleJointBillingPrepare(req, res);
     if (query.route === 'joint-billing-pdf') return await handleJointBillingPdf(req, res);

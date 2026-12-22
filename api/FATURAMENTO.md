@@ -228,6 +228,15 @@ Em cada execução o servidor:
    clientes.
 
 Na seção **Envio em conjunto**, **Baixar PDFs de cobrança** prepara e baixa os
+documentos das faturas selecionadas. A coluna **CT-e(s)** carrega em segundo
+plano os números vinculados nos DOCCOBs da empresa, sem novas consultas
+financeiras à Brudam e sem alterar a seleção ou o total. A consulta usa R2
+em lote e reaproveita seu cache. Remessas identificadas somente como minuta
+não são apresentadas como CT-e. Ausência de vínculo aparece como
+**Não identificado**; falha de consulta, como **Consulta indisponível**.
+Essa informação é apenas visual e não libera nem bloqueia o envio.
+
+O botão **Baixar PDFs de cobrança** prepara e baixa os
 documentos consolidados das faturas selecionadas, inclusive as já enviadas,
 sem enviar mensagem nem alterar o histórico. Quando necessário, divide o
 download em vários PDFs de até 18 MB cada, sem o limite de 10 faturas dos

@@ -1,7 +1,7 @@
 const { createHash, createHmac, randomUUID, timingSafeEqual } = require('node:crypto');
 const { gzipSync, gunzipSync } = require('node:zlib');
 const { fetchInvoices, isPendingInvoice } = require('./brudam');
-const { findDoccobForInvoice } = require('./r2-doccob');
+const { findDoccobForInvoice, findDoccobsForInvoices } = require('./r2-doccob');
 const { fetchInvoicePdfData, buildInvoicePdf, applyCategoryBillingMethod } = require('./invoice-pdf');
 const { generateInvoiceBankSlip, getInvoiceBankSlipPdf } = require('./boleto');
 const { issueInvoiceNfse, getIssuedNfseXml } = require('./nfse');
@@ -239,6 +239,25 @@ const listJointBilling = async (cnpjInput, dependencies = {}) => {
     blockedCount: entries.length,
     jointSentCount: entries.filter((invoice) => invoice.jointSent).length
   };
+};
+
+const listJointBillingCtes = async ({ cnpj: cnpjInput, invoices }, dependencies = {}) => {
+  const cnpj = digits(cnpjInput);
+  if (cnpj.length !== 14 || !Array.isArray(invoices) || !invoices.length || invoices.length > 1000
+    || invoices.some((item) => !/^[1-9]\d{0,19}$/.test(String(item?.id || ''))
+      || (item.issuedAt && !/^\d{4}-\d{2}-\d{2}$/.test(String(item.issuedAt))))) {
+    throw fail('Informe uma empresa e faturas válidas para consultar os CT-es.', 422);
+  }
+  if (!await (dependencies.getCategory || store.getCategory)(cnpj)) {
+    throw fail('Empresa não cadastrada nos e-mails de cobrança.', 404);
+  }
+  const doccobs = await (dependencies.findDoccobsForInvoices || findDoccobsForInvoices)({
+    clientCnpj: cnpj, invoices: invoices.map(({ id, issuedAt }) => ({ id: String(id), issuedAt }))
+  });
+  return { invoices: invoices.map(({ id }) => ({ id: String(id),
+    cteNumbers: [...new Set((doccobs.get(String(id))?.transports || [])
+      .map((transport) => transport.cteNumber).filter(Boolean))]
+  })) };
 };
 
 const companyAndInvoices = async (cnpjInput, dependencies = {}, onlyInvoiceIds = null) => {
@@ -850,7 +869,7 @@ const retractJointDeliveryConfirmation = async ({ clientReference, confirmProvid
 };
 
 module.exports = {
-  companyAndInvoices, listJointBilling, previewJointBilling,
+  companyAndInvoices, listJointBilling, listJointBillingCtes, previewJointBilling,
   refreshJointBillingInvoice, prepareJointBillingInvoice, sendJointBilling,
   downloadJointBillingPdf,
   confirmJointDelivery, retractJointDeliveryConfirmation, jointBillingText

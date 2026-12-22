@@ -3,7 +3,7 @@ const {
   ListObjectsV2Command,
   GetObjectCommand
 } = require('@aws-sdk/client-s3');
-const { parseDoccob } = require('./doccob');
+const { parseDoccob, splitRecords } = require('./doccob');
 
 const DOCCOB_CACHE_TTL_MS = 30 * 60 * 1000;
 const DEFAULT_SCAN_LIMIT = 250;
@@ -228,6 +228,53 @@ const findDoccobForInvoice = async ({
   return null;
 };
 
+// Read each company object once, rather than scanning R2 again for every invoice.
+const findDoccobsForInvoices = async ({ invoices, clientCnpj,
+  config = r2ConfigFromEnv(), storage = null }) => {
+  const result = new Map();
+  const cnpj = String(clientCnpj || '').replace(/\D/g, '');
+  if ((!config && !storage) || cnpj.length !== 14) return result;
+  const requested = new Map((Array.isArray(invoices) ? invoices : []).map((invoice) =>
+    [String(invoice.id || '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''), invoice]));
+  requested.delete('');
+  for (const id of requested.keys()) {
+    const cached = cachedDoccob(cacheKeyFor(cnpj, id));
+    if (cached && String(cached.invoice?.clientCnpj) === cnpj) result.set(id, cached);
+  }
+  if (!requested.size || result.size === requested.size) return result;
+  const activeConfig = config || { basePrefix: 'brudam/clientes', scanLimit: DEFAULT_SCAN_LIMIT };
+  const activeStorage = storage || createR2Storage(activeConfig);
+  const prefix = [activeConfig.basePrefix, cnpj, 'doccob'].map(cleanPathPart)
+    .filter(Boolean).join('/') + '/';
+  const listed = await activeStorage.listObjects(prefix);
+  const objects = uniqueObjects([...new Set([...requested.values()].map((item) => item.issuedAt || ''))]
+    .flatMap((date) => scanCandidates(listed, date, activeConfig).candidates));
+  for (let offset = 0; offset < objects.length && result.size < requested.size; offset += DOWNLOAD_CONCURRENCY) {
+    const batch = await Promise.all(objects.slice(offset, offset + DOWNLOAD_CONCURRENCY).map(async (object) => {
+      try {
+        return { object, content: await activeStorage.getObject(object.Key) };
+      } catch {
+        return null; // Missing metadata must not prevent billing or alter financial state.
+      }
+    }));
+    for (const item of batch.filter(Boolean)) {
+      const ids = new Set(splitRecords(item.content).map((fields) => fields[0] === '4'
+        ? fields[5] : fields[0] === '1' && fields[1] === 'FREIGHT' && fields[2] === 'FATURA'
+          ? fields[6] : '').map((id) => String(id || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '')));
+      for (const id of ids) {
+        if (!requested.has(id) || result.has(id)) continue;
+        const doccob = parseDoccob(item.content, id);
+        if (doccob.invoice?.id !== id || String(doccob.invoice.clientCnpj) !== cnpj) continue;
+        const value = { ...doccob, objectKey: item.object.Key,
+          lastModified: item.object.LastModified || null };
+        result.set(id, value);
+        doccobCache.set(cacheKeyFor(cnpj, id), { value, expiresAt: Date.now() + DOCCOB_CACHE_TTL_MS });
+      }
+    }
+  }
+  return result;
+};
+
 const normalizedReference = (value) => String(value || '')
   .trim()
   .split('-')[0]
@@ -315,6 +362,7 @@ module.exports = {
   createR2Storage,
   scanCandidates,
   findDoccobForInvoice,
+  findDoccobsForInvoices,
   normalizedReference,
   findDoccobInvoicesByTransportReferences
 };

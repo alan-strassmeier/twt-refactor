@@ -28,6 +28,7 @@ class Element {
     const result = [];
     for (const child of this.children) {
       if (selector === '[data-joint-invoice-id]' && child.dataset.jointInvoiceId) result.push(child);
+      if (selector === '[data-joint-cte-invoice-id]' && child.dataset.jointCteInvoiceId) result.push(child);
       result.push(...child.querySelectorAll(selector));
     }
     return result;
@@ -36,7 +37,7 @@ class Element {
   focus() {}
 }
 
-const setup = () => {
+const setup = (request = () => assert.fail('Selection must not make network requests')) => {
   const nodes = new Map();
   const document = {
     getElementById: id => {
@@ -47,9 +48,9 @@ const setup = () => {
     addEventListener() {}, body: new Element('body')
   };
   const source = fs.readFileSync(path.join(__dirname, '../faturamento/cobranca.js'), 'utf8')
-    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices }; })();');
+    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices, loadJointCteNumbers }; })();');
   const sandbox = { document, window: { addEventListener() {} }, URLSearchParams, Intl, console,
-    fetch: () => assert.fail('Selection must not make network requests') };
+    fetch: request };
   vm.runInNewContext(source, sandbox);
   return sandbox.jointTest;
 };
@@ -64,11 +65,62 @@ const summaryText = api => api.elements.jointTotal.textContent.replace(/\u00a0/g
 test('checkboxes substituem as ações de ignorar e ficam na coluna Envio', () => {
   const api = setup();
   api.renderJointPreview(preview());
-  assert.equal(api.elements.jointRows.children[0].children.length, 5);
+  assert.equal(api.elements.jointRows.children[0].children.length, 6);
   assert.equal(api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]').length, 3);
   assert.equal(api.elements.jointSelectAll.checked, true);
   assert.equal(api.elements.jointSelectAll.indeterminate, false);
   assert.equal(api.elements.jointSendButton.textContent, 'Enviar selecionadas');
+});
+
+test('coluna CT-e mostra todos os números sem confundir minuta com CT-e', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15385-0', '15432-0'];
+  data.invoices[1].cteNumbers = [];
+  data.invoices[2].cteLookupFailed = true;
+  api.renderJointPreview(data);
+  const rows = api.elements.jointRows.children;
+  assert.equal(rows[0].children[1].textContent, '15385-0, 15432-0');
+  assert.equal(rows[1].children[1].textContent, 'Não identificado');
+  assert.equal(rows[2].children[1].textContent, 'Consulta indisponível');
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+});
+
+test('CT-es carregam em segundo plano sem recriar linhas ou alterar a seleção e o total', async () => {
+  let resolve;
+  const api = setup(async (url, options) => {
+    assert.match(url, /route=joint-billing-ctes/);
+    assert.deepEqual(JSON.parse(options.body).invoices.map(item => item.id), ['101', '102', '103']);
+    return new Promise(done => { resolve = done; });
+  });
+  const data = preview();
+  api.renderJointPreview(data);
+  const row = api.elements.jointRows.children[0];
+  const checkbox = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]')[0];
+  checkbox.checked = false;
+  checkbox.listeners.change();
+  const before = summaryText(api);
+  const loading = api.loadJointCteNumbers(data);
+  resolve({ ok: true, headers: { get: () => 'application/json' }, json: async () => ({
+    invoices: [{ id: '101', cteNumbers: ['15444-0'] }, { id: '102', cteNumbers: [] },
+      { id: '103', cteNumbers: ['15432-0', '15385-0'] }]
+  }) });
+  await loading;
+  assert.equal(api.elements.jointRows.children[0], row);
+  assert.equal(row.children[1].textContent, '15444-0');
+  assert.equal(api.elements.jointRows.children[1].children[1].textContent, 'Não identificado');
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['102', '103']);
+  assert.equal(summaryText(api), before);
+});
+
+test('falha de CT-es não bloqueia envio nem muda o resumo financeiro', async () => {
+  const api = setup(async () => { throw new Error('R2 indisponível'); });
+  const data = preview();
+  api.renderJointPreview(data);
+  await api.loadJointCteNumbers(data);
+  assert.equal(api.elements.jointRows.children[0].children[1].textContent, 'Consulta indisponível');
+  assert.equal(api.elements.jointSendButton.disabled, false);
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
 });
 
 test('seleção individual atualiza contagem, download e estado intermediário sem recriar linhas', () => {
