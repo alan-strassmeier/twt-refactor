@@ -1722,6 +1722,7 @@ body.modal-open {
   resize: vertical;
 }
 #jointBillingCteSearchInput:focus { outline: 2px solid var(--blue-600, #287fc1); outline-offset: 2px; }
+#jointBillingCteSearchForm .joint-billing-buttons { max-width: 330px; }
 .joint-cte-search-result { padding: 0 24px 16px; }
 .joint-cte-search-result:empty { display: none; }
 .joint-cte-search-result .button { margin: 8px 8px 0 0; }

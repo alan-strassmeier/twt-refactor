@@ -22,6 +22,7 @@
     jointCteSearchForm: document.getElementById('jointBillingCteSearchForm'),
     jointCteSearchInput: document.getElementById('jointBillingCteSearchInput'),
     jointCteSearchResult: document.getElementById('jointBillingCteSearchResult'),
+    jointSelectNonMatchingCtes: document.getElementById('jointBillingSelectNonMatchingCtes'),
     jointRows: document.getElementById('jointBillingRows'),
     jointSelectAll: document.getElementById('jointBillingSelectAll'),
     jointRefreshButton: document.getElementById('refreshJointBillingButton'),
@@ -1059,6 +1060,50 @@
       : failed ? 'O CT-e não foi encontrado nos dados disponíveis. Algumas consultas de CT-e falharam; busque a empresa novamente para tentar carregar os vínculos.'
         : 'CT-e não encontrado nas faturas listadas desta empresa. Confira o número e o CNPJ; a busca não inclui faturas fora desta lista.';
   };
+
+  const selectNonMatchingJointCtes = () => {
+    const preview = state.jointPreview;
+    if (!preview || state.loading) return;
+    const tokens = String(elements.jointCteSearchInput.value || '').trim()
+      .replace(/\s*-\s*/g, '-').split(/[,;\s]+/).filter(Boolean);
+    const queries = tokens.map(parseJointCteNumber);
+    elements.jointCteSearchResult.replaceChildren();
+    if (!tokens.length || tokens.length > 500 || queries.some((query) => !query || query.number === '0')) {
+      elements.jointCteSearchResult.textContent = 'Informe de 1 a 500 CT-es válidos antes de selecionar as não correspondentes. A seleção não foi alterada.';
+      return;
+    }
+    const matchingIds = new Set(queries.flatMap((query) => jointCteMatches(preview, query).map(({ id }) => id)));
+    const selected = [];
+    let unidentified = 0;
+    let review = 0;
+    for (const invoice of preview.invoices) {
+      const identified = !invoice.cteLookupFailed && Array.isArray(invoice.cteNumbers)
+        && invoice.cteNumbers.length > 0
+        && invoice.cteNumbers.every((value) => {
+          const cte = parseJointCteNumber(value);
+          return cte && cte.number !== '0';
+        });
+      if (!identified) unidentified++;
+      if (invoice.sendReview) review++;
+      if (identified && !matchingIds.has(invoice.id) && !invoice.sendReview) {
+        state.jointExcludedIds.delete(invoice.id);
+        selected.push(invoice);
+      } else {
+        state.jointExcludedIds.add(invoice.id);
+      }
+    }
+    for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    updateJointSelection();
+    const blocked = selected.filter(blocksJointSend);
+    elements.jointCteSearchResult.textContent = `${selected.length} fatura(s) não correspondente(s) selecionada(s). `
+      + `${matchingIds.size} fatura(s) correspondente(s) desmarcada(s).`
+      + (unidentified ? ` ${unidentified} fatura(s) sem CT-e confirmado ficaram desmarcadas; aguarde o carregamento ou confira os vínculos antes de pesquisar novamente.` : '')
+      + (review ? ` ${review} fatura(s) com envio em conferência ficaram desmarcadas.` : '')
+      + (blocked.length ? ` O bloqueio de envio permanece nas faturas: ${blocked.map(({ id }) => id).join(', ')}.` : '')
+      + ' A seleção anterior foi substituída. Nenhum e-mail foi enviado.';
+  };
+
+  elements.jointSelectNonMatchingCtes.addEventListener('click', selectNonMatchingJointCtes);
 
   elements.jointCteSearchForm.addEventListener('submit', (event) => {
     event.preventDefault();

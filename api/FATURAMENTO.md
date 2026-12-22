@@ -248,6 +248,14 @@ não envia e-mails, não consulta novamente a Brudam e preserva os bloqueios.
 Enquanto os vínculos carregam, informa que é necessário aguardar; CT-e
 ausente na lista ou falha da consulta são indicados separadamente.
 
+O botão **Selecionar não correspondentes** usa a mesma lista de CT-es, mas
+substitui a seleção atual pelo seu complemento: desmarca toda fatura que
+contenha algum CT-e informado e seleciona as demais com CT-e identificado.
+Faturas sem vínculo confirmado, com consulta ainda carregando ou falha,
+e envios em conferência ficam desmarcados. Uma entrada vazia, inválida ou
+com mais de 500 números não altera a seleção. Os bloqueios financeiros
+continuam vigentes, o total é recalculado e nenhum e-mail é disparado.
+
 O botão **Baixar PDFs de cobrança** prepara e baixa os
 documentos consolidados das faturas selecionadas, inclusive as já enviadas,
 sem enviar mensagem nem alterar o histórico. Quando necessário, divide o

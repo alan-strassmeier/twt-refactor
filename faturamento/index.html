@@ -7,11 +7,11 @@
   <meta name="theme-color" content="#112a40">
   <title>Faturamento | TWT Airpack</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/faturamento/styles.css?v=26">
+  <link rel="stylesheet" href="/faturamento/styles.css?v=27">
   <script src="/faturamento/sort.js?v=1" defer></script>
   <script src="/faturamento/app.js?v=21" defer></script>
   <script src="/faturamento/cobranca-batches.js?v=4" defer></script>
-  <script src="/faturamento/cobranca.js?v=27" defer></script>
+  <script src="/faturamento/cobranca.js?v=28" defer></script>
   <script src="/faturamento/clientes-inativos.js?v=2" defer></script>
 </head>
 <body>
@@ -412,8 +412,11 @@
                     placeholder="Ex.: 15444, 15432-0, 15385" maxlength="10000" required
                     aria-describedby="jointBillingCteSearchHelp"></textarea>
                 </label>
-                <button class="button button-quiet" type="submit">Localizar e selecionar</button>
-                <small id="jointBillingCteSearchHelp" class="joint-cte-search-help">Separe os números por vírgula, ponto e vírgula, espaço ou quebra de linha. Busca nas faturas desta empresa e marca as correspondentes sem desmarcar as demais.</small>
+                <div class="joint-billing-buttons">
+                  <button class="button button-quiet" type="submit">Localizar e selecionar</button>
+                  <button class="button button-quiet" id="jointBillingSelectNonMatchingCtes" type="button">Selecionar não correspondentes</button>
+                </div>
+                <small id="jointBillingCteSearchHelp" class="joint-cte-search-help">Separe os números por vírgula, ponto e vírgula, espaço ou quebra de linha. “Localizar e selecionar” mantém as demais seleções. “Selecionar não correspondentes” substitui a seleção: desmarca as correspondentes e seleciona somente as demais com CT-e identificado.</small>
               </form>
               <div id="jointBillingCteSearchResult" class="joint-cte-search-result" role="status" aria-live="polite"></div>
               <div class="table-scroll collection-table-scroll" role="region"

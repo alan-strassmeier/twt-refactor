@@ -49,7 +49,7 @@ const setup = (request = () => assert.fail('Selection must not make network requ
     addEventListener() {}, body: new Element('body')
   };
   const source = fs.readFileSync(path.join(__dirname, '../faturamento/cobranca.js'), 'utf8')
-    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices, loadJointCteNumbers, searchJointCte }; })();');
+    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices, loadJointCteNumbers, searchJointCte, selectNonMatchingJointCtes }; })();');
   const sandbox = { document, window: { addEventListener() {} }, URLSearchParams, Intl, console,
     fetch: request };
   vm.runInNewContext(source, sandbox);
@@ -267,6 +267,90 @@ test('pesquisa múltipla informa vínculos pendentes e limita entradas sem alter
   api.searchJointCte();
   assert.match(api.elements.jointCteSearchResult.textContent, /até 500/);
   assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+});
+
+test('não correspondentes substitui a seleção, desmarca coincidências e atualiza total e cabeçalho', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0', '15385-0'];
+  data.invoices[1].cteNumbers = ['15432-0'];
+  data.invoices[2].cteNumbers = ['154440-0'];
+  api.state.jointExcludedIds.add('102');
+  api.state.jointExcludedIds.add('103');
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '00015444-00';
+  api.elements.jointSelectNonMatchingCtes.listeners.click();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['102', '103']);
+  assert.deepEqual(ids(api.selectedJointDownloadInvoices()), ['102', '103']);
+  assert.equal(api.elements.jointSelectAll.checked, false);
+  assert.equal(api.elements.jointSelectAll.indeterminate, true);
+  assert.match(summaryText(api), /2 selecionada.*R\$ 20,00/);
+  assert.match(api.elements.jointCteSearchResult.textContent, /1 fatura.*correspondente.*desmarcada/);
+});
+
+test('não correspondentes exclui qualquer coincidência da lista, inclusive CT-e presente em várias faturas', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0'];
+  data.invoices[1].cteNumbers = ['15444-0', '15432-0'];
+  data.invoices[2].cteNumbers = ['15385-0'];
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444,15444;\n15432-0';
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['103']);
+  assert.match(api.elements.jointCteSearchResult.textContent, /2 fatura.*correspondente.*desmarcada/);
+  api.elements.jointCteSearchInput.value = '15444 15432 15385';
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), []);
+  assert.equal(api.elements.jointSendButton.disabled, true);
+});
+
+test('não correspondentes não presume ausência de CT-e ainda carregando, vazio ou com falha', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15432-0'];
+  data.invoices[1].cteNumbers = [];
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444';
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101']);
+  assert.match(api.elements.jointCteSearchResult.textContent, /2 fatura.*sem CT-e confirmado/);
+  Object.assign(data.invoices[2], { cteNumbers: ['15385-0'], cteLookupFailed: true });
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101']);
+});
+
+test('não correspondentes respeita bloqueios e exclui envio em conferência', () => {
+  const api = setup();
+  const data = preview();
+  Object.assign(data.invoices[0], { cteNumbers: ['15432-0'], blocked: true, blockKind: 'manual' });
+  Object.assign(data.invoices[1], { cteNumbers: ['15385-0'], sendReview: true });
+  data.invoices[2].cteNumbers = ['15444-0'];
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444';
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101']);
+  assert.equal(api.elements.jointSendButton.disabled, true);
+  assert.match(api.elements.jointCteSearchResult.textContent, /bloqueio de envio permanece.*101/);
+  assert.match(api.elements.jointCteSearchResult.textContent, /envio em conferência ficaram desmarcadas/);
+});
+
+test('não correspondentes não muda a seleção com entrada vazia, inválida, extensa ou durante operação', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices.forEach(invoice => { invoice.cteNumbers = ['15432-0']; });
+  api.state.jointExcludedIds.add('102');
+  api.renderJointPreview(data);
+  for (const value of ['', '15444 abc', '0', Array(501).fill('15444').join(',')]) {
+    api.elements.jointCteSearchInput.value = value;
+    api.selectNonMatchingJointCtes();
+    assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '103']);
+    assert.match(api.elements.jointCteSearchResult.textContent, /seleção não foi alterada/);
+  }
+  api.elements.jointCteSearchInput.value = '15432';
+  api.state.loading = true;
+  api.selectNonMatchingJointCtes();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '103']);
 });
 
 test('seleção individual atualiza contagem, download e estado intermediário sem recriar linhas', () => {
