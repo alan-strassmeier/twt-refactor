@@ -7,11 +7,11 @@
   <meta name="theme-color" content="#112a40">
   <title>Faturamento | TWT Airpack</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/faturamento/styles.css?v=25">
+  <link rel="stylesheet" href="/faturamento/styles.css?v=26">
   <script src="/faturamento/sort.js?v=1" defer></script>
   <script src="/faturamento/app.js?v=21" defer></script>
   <script src="/faturamento/cobranca-batches.js?v=4" defer></script>
-  <script src="/faturamento/cobranca.js?v=26" defer></script>
+  <script src="/faturamento/cobranca.js?v=27" defer></script>
   <script src="/faturamento/clientes-inativos.js?v=2" defer></script>
 </head>
 <body>
@@ -407,13 +407,13 @@
                 <strong id="jointBillingTotal"></strong>
               </div>
               <form class="collection-form joint-billing-search" id="jointBillingCteSearchForm" role="search">
-                <label for="jointBillingCteSearchInput">Número do CT-e
-                  <input id="jointBillingCteSearchInput" type="search" autocomplete="off"
-                    placeholder="Ex.: 15444 ou 15444-0" maxlength="30" required
-                    aria-describedby="jointBillingCteSearchHelp">
+                <label for="jointBillingCteSearchInput">Número(s) do CT-e
+                  <textarea id="jointBillingCteSearchInput" autocomplete="off" rows="3"
+                    placeholder="Ex.: 15444, 15432-0, 15385" maxlength="10000" required
+                    aria-describedby="jointBillingCteSearchHelp"></textarea>
                 </label>
                 <button class="button button-quiet" type="submit">Localizar e selecionar</button>
-                <small id="jointBillingCteSearchHelp" class="joint-cte-search-help">Busca nas faturas desta empresa. Marca a correspondente sem desmarcar as demais.</small>
+                <small id="jointBillingCteSearchHelp" class="joint-cte-search-help">Separe os números por vírgula, ponto e vírgula, espaço ou quebra de linha. Busca nas faturas desta empresa e marca as correspondentes sem desmarcar as demais.</small>
               </form>
               <div id="jointBillingCteSearchResult" class="joint-cte-search-result" role="status" aria-live="polite"></div>
               <div class="table-scroll collection-table-scroll" role="region"

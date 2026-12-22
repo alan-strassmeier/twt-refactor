@@ -196,6 +196,79 @@ test('pesquisa distingue carregamento, falha, ausência e formato inválido sem 
   assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
 });
 
+test('pesquisa vários CT-es separados por vírgula, espaço, ponto e vírgula e quebra de linha', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices.forEach((invoice, i) => {
+    invoice.cteNumbers = [['15444-0', '15555-0'], ['15432-0'], ['15385-0']][i];
+    api.state.jointExcludedIds.add(invoice.id);
+  });
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444, 15432-0;\n15385\t15555 00015444 - 00';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+  assert.match(api.elements.jointCteSearchResult.children[0].textContent, /3 fatura.*101, 102, 103/);
+  assert.match(summaryText(api), /R\$ 30,00/);
+  assert.ok(api.elements.jointRows.children.every(row => row.classes.has('joint-billing-cte-match')));
+});
+
+test('pesquisa múltipla conserva seleções anteriores e informa ausentes e inválidos sem perder válidos', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0'];
+  data.invoices[1].cteNumbers = ['15432-0'];
+  data.invoices[2].cteNumbers = [];
+  api.state.jointExcludedIds.add('101');
+  api.state.jointExcludedIds.add('103');
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444 154440 <script> 15444-1';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102']);
+  const messages = api.elements.jointCteSearchResult.children.map(item => item.textContent).join('\n');
+  assert.match(messages, /não encontrado.*154440, 15444-1/);
+  assert.match(messages, /inválida.*<script>/);
+  assert.match(messages, /Nenhum e-mail foi enviado/);
+});
+
+test('pesquisa múltipla preserva escolhas ambíguas e recusa resultados incertos', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0'];
+  Object.assign(data.invoices[1], { cteNumbers: ['15385-0'], sendReview: true });
+  Object.assign(data.invoices[2], { cteNumbers: ['15385-0'], blocked: true, blockKind: 'manual' });
+  data.invoices.forEach(invoice => api.state.jointExcludedIds.add(invoice.id));
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444,15385';
+  api.searchJointCte();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101']);
+  const buttons = api.elements.jointCteSearchResult.children.filter(item => item.tagName === 'button');
+  assert.equal(buttons[0].disabled, true);
+  buttons[0].listeners.click();
+  assert.equal(api.state.jointExcludedIds.has('102'), true);
+  buttons[1].listeners.click();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '103']);
+  assert.equal(api.elements.jointSendButton.disabled, true);
+  assert.match(buttons[1].textContent, /fatura 103 selecionada/);
+  assert.ok(api.elements.jointCteSearchResult.children.length > 1, 'Mantém o resumo e as escolhas');
+});
+
+test('pesquisa múltipla informa vínculos pendentes e limita entradas sem alterar seleção', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].cteNumbers = ['15444-0'];
+  api.renderJointPreview(data);
+  api.elements.jointCteSearchInput.value = '15444 15385';
+  api.searchJointCte();
+  assert.ok(api.elements.jointCteSearchResult.children.some(item => /ainda estão carregando/.test(item.textContent)));
+  data.invoices.forEach(invoice => { invoice.cteLookupFailed = true; });
+  api.searchJointCte();
+  assert.ok(api.elements.jointCteSearchResult.children.some(item => /consultas.*falharam/.test(item.textContent)));
+  api.elements.jointCteSearchInput.value = Array(501).fill('15444').join(',');
+  api.searchJointCte();
+  assert.match(api.elements.jointCteSearchResult.textContent, /até 500/);
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+});
+
 test('seleção individual atualiza contagem, download e estado intermediário sem recriar linhas', () => {
   const api = setup();
   api.renderJointPreview(preview());

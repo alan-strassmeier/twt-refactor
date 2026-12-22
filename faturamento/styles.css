@@ -1710,6 +1710,18 @@ body.modal-open {
 .joint-billing-ignored { opacity: .6; }
 
 .joint-cte-search-help { grid-column: 1 / -1; color: var(--text-muted, #60758a); }
+#jointBillingCteSearchInput {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid #cbd9e3;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+#jointBillingCteSearchInput:focus { outline: 2px solid var(--blue-600, #287fc1); outline-offset: 2px; }
 .joint-cte-search-result { padding: 0 24px 16px; }
 .joint-cte-search-result:empty { display: none; }
 .joint-cte-search-result .button { margin: 8px 8px 0 0; }

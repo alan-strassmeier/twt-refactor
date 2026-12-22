@@ -236,9 +236,12 @@ não são apresentadas como CT-e. Ausência de vínculo aparece como
 **Não identificado**; falha de consulta, como **Consulta indisponível**.
 Essa informação é apenas visual e não libera nem bloqueia o envio.
 
-O campo **Número do CT-e**, com o botão **Localizar e selecionar**, pesquisa
-o número exato entre os CT-es das faturas da empresa carregada. Aceita o
-número com ou sem sufixo, ignora zeros à esquerda, seleciona a fatura
+O campo **Número(s) do CT-e**, com o botão **Localizar e selecionar**, pesquisa
+os números exatos entre os CT-es das faturas da empresa carregada. Aceita
+até 500 CT-es separados por vírgula, ponto e vírgula, espaço, tabulação ou
+quebra de linha. Permite números com ou sem sufixo, ignora zeros à esquerda,
+deduplica faturas e informa separadamente entradas inválidas ou não encontradas.
+Cada correspondência inequívoca seleciona a fatura
 correspondente e rola até sua linha sem desmarcar outras faturas. Se houver
 mais de uma correspondência, exige a escolha da fatura. A busca é local,
 não envia e-mails, não consulta novamente a Brudam e preserva os bloqueios.

@@ -248,7 +248,7 @@
 
   const setLoading = (loading) => {
     state.loading = loading;
-    document.querySelectorAll('#collectionWorkspace button, #collectionWorkspace input, #collectionWorkspace select, '
+    document.querySelectorAll('#collectionWorkspace button, #collectionWorkspace input, #collectionWorkspace textarea, #collectionWorkspace select, '
       + '#liquidationWorkspace button, #liquidationWorkspace input, #liquidationWorkspace select').forEach((control) => {
       control.disabled = loading ||
         (control === elements.refreshLiquidationLog && state.liquidationLogLoading) ||
@@ -920,41 +920,123 @@
       suffix: match[2] === undefined ? null : match[2].replace(/^0+(?=\d)/, '') } : null;
   };
 
-  const selectJointCteInvoice = (preview, invoice) => {
-    if (state.loading || state.jointPreview !== preview) return;
+  const selectJointCteInvoice = (preview, invoice, { announce = true, preserveHighlights = false } = {}) => {
+    if (state.loading || state.jointPreview !== preview) return false;
     const input = [...elements.jointRows.querySelectorAll('[data-joint-invoice-id]')]
       .find((item) => item.dataset.jointInvoiceId === invoice.id);
-    if (!input) return;
-    for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    if (!input) return false;
+    if (!preserveHighlights) {
+      for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    }
     const row = input.closest('tr');
     row.classList.add('joint-billing-cte-match');
-    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (announce) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (input.disabled || invoice.sendReview) {
-      elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada, mas não pode ser selecionada: confira o resultado do envio nos logs.`;
-      return;
+      if (announce) elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada, mas não pode ser selecionada: confira o resultado do envio nos logs.`;
+      return false;
     }
     state.jointExcludedIds.delete(invoice.id);
     updateJointSelection();
-    input.focus({ preventScroll: true });
-    elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada e selecionada. `
+    if (announce) {
+      input.focus({ preventScroll: true });
+      elements.jointCteSearchResult.textContent = `Fatura ${invoice.id} localizada e selecionada. `
       + (blocksJointSend(invoice) ? 'O bloqueio de envio permanece; confira o motivo na linha.'
         : 'As demais seleções foram mantidas. Nenhum e-mail foi enviado.');
+    }
+    return true;
+  };
+
+  const jointCteMatches = (preview, query) => preview.invoices.filter((invoice) =>
+    (invoice.cteNumbers || []).some((value) => {
+      const cte = parseJointCteNumber(value);
+      return cte && cte.number === query.number && (query.suffix === null || cte.suffix === query.suffix);
+    }));
+
+  const searchMultipleJointCtes = (preview, tokens) => {
+    const unique = new Map();
+    const invalid = [];
+    for (const token of tokens) {
+      const query = parseJointCteNumber(token);
+      if (!query || query.number === '0') invalid.push(token);
+      else unique.set(`${query.number}:${query.suffix ?? '*'}`, { query, token });
+    }
+    const found = new Map();
+    const missing = [];
+    const ambiguous = [];
+    for (const { query, token } of unique.values()) {
+      const matches = jointCteMatches(preview, query);
+      if (matches.length === 1) found.set(matches[0].id, matches[0]);
+      else if (matches.length > 1) ambiguous.push({ token, matches });
+      else missing.push(token);
+    }
+    const selected = [];
+    const review = [];
+    for (const invoice of found.values()) {
+      if (selectJointCteInvoice(preview, invoice, { announce: false, preserveHighlights: true })) selected.push(invoice);
+      else review.push(invoice.id);
+    }
+    const note = (text) => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      elements.jointCteSearchResult.appendChild(p);
+    };
+    note(`${selected.length} fatura(s) localizada(s) e selecionada(s): ${selected.map(({ id }) => id).join(', ') || 'nenhuma'}. As demais seleções foram mantidas. Nenhum e-mail foi enviado.`);
+    const blocked = selected.filter(blocksJointSend);
+    if (blocked.length) note(`O bloqueio de envio permanece nas faturas: ${blocked.map(({ id }) => id).join(', ')}.`);
+    if (review.length) note(`Não foi possível selecionar as faturas ${review.join(', ')}: confira o resultado do envio nos logs.`);
+    if (missing.length) {
+      note(`CT-e(s) não encontrado(s) nos dados disponíveis desta empresa: ${missing.join(', ')}.`);
+      if (preview.invoices.some((invoice) => !Array.isArray(invoice.cteNumbers) && !invoice.cteLookupFailed)) {
+        note('Os CT-es ainda estão carregando. Aguarde e pesquise novamente os não encontrados.');
+      } else if (preview.invoices.some((invoice) => invoice.cteLookupFailed)) {
+        note('Algumas consultas de CT-e falharam; busque a empresa novamente para tentar carregar os vínculos.');
+      }
+    }
+    if (invalid.length) note(`Entrada(s) inválida(s): ${[...new Set(invalid)].join(', ')}. Informe números completos, com ou sem sufixo.`);
+    for (const { token, matches } of ambiguous) {
+      note(`CT-e ${token} encontrado em ${matches.length} faturas. Escolha qual selecionar:`);
+      for (const invoice of matches) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'button button-quiet';
+        button.textContent = `CT-e ${token}: selecionar fatura ${invoice.id}`;
+        button.disabled = Boolean(invoice.sendReview);
+        button.addEventListener('click', () => {
+          if (selectJointCteInvoice(preview, invoice, { announce: false, preserveHighlights: true })) {
+            button.textContent = `CT-e ${token}: fatura ${invoice.id} selecionada`;
+            const input = [...elements.jointRows.querySelectorAll('[data-joint-invoice-id]')]
+              .find((item) => item.dataset.jointInvoiceId === invoice.id);
+            input?.closest('tr').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+        elements.jointCteSearchResult.appendChild(button);
+      }
+    }
+    if (selected.length) {
+      const first = [...elements.jointRows.querySelectorAll('[data-joint-invoice-id]')]
+        .find((item) => item.dataset.jointInvoiceId === selected[0].id);
+      first?.closest('tr').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
   };
 
   const searchJointCte = () => {
     const preview = state.jointPreview;
     if (!preview || state.loading) return;
-    const query = parseJointCteNumber(elements.jointCteSearchInput.value);
+    const tokens = String(elements.jointCteSearchInput.value || '').trim()
+      .replace(/\s*-\s*/g, '-').split(/[,;\s]+/).filter(Boolean);
     elements.jointCteSearchResult.replaceChildren();
     for (const row of elements.jointRows.children) row.classList.remove('joint-billing-cte-match');
+    if (tokens.length > 500) {
+      elements.jointCteSearchResult.textContent = 'Informe até 500 CT-es por pesquisa.';
+      return;
+    }
+    if (tokens.length > 1) return searchMultipleJointCtes(preview, tokens);
+    const query = parseJointCteNumber(tokens[0]);
     if (!query || query.number === '0') {
       elements.jointCteSearchResult.textContent = 'Informe o número completo do CT-e, com ou sem o sufixo (ex.: 15444 ou 15444-0).';
       return;
     }
-    const matches = preview.invoices.filter((invoice) => (invoice.cteNumbers || []).some((value) => {
-      const cte = parseJointCteNumber(value);
-      return cte && cte.number === query.number && (query.suffix === null || cte.suffix === query.suffix);
-    }));
+    const matches = jointCteMatches(preview, query);
     if (matches.length === 1) return selectJointCteInvoice(preview, matches[0]);
     if (matches.length > 1) {
       const prompt = document.createElement('p');
