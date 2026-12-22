@@ -1,0 +1,161 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+// Run the actual front-end handlers without fetching data or sending any e-mail.
+class Element {
+  constructor(tag = 'div') {
+    this.tagName = tag;
+    this.children = [];
+    this.dataset = {};
+    this.listeners = {};
+    this.checked = false;
+    this.disabled = false;
+    this.classes = new Set();
+    this.classList = {
+      add: value => this.classes.add(value), remove: value => this.classes.delete(value),
+      toggle: (value, enabled) => enabled ? this.classes.add(value) : this.classes.delete(value)
+    };
+  }
+  setAttribute(name, value) { this[name] = value; }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+  append(...nodes) { nodes.forEach(node => this.appendChild(node)); }
+  appendChild(node) { node.parent = this; this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  querySelectorAll(selector) {
+    const result = [];
+    for (const child of this.children) {
+      if (selector === '[data-joint-invoice-id]' && child.dataset.jointInvoiceId) result.push(child);
+      result.push(...child.querySelectorAll(selector));
+    }
+    return result;
+  }
+  closest(tag) { return this.tagName === tag ? this : this.parent?.closest(tag); }
+  focus() {}
+}
+
+const setup = () => {
+  const nodes = new Map();
+  const document = {
+    getElementById: id => {
+      if (!nodes.has(id)) nodes.set(id, new Element());
+      return nodes.get(id);
+    },
+    querySelectorAll: () => [], createElement: tag => new Element(tag),
+    addEventListener() {}, body: new Element('body')
+  };
+  const source = fs.readFileSync(path.join(__dirname, '../faturamento/cobranca.js'), 'utf8')
+    .replace(/\}\)\(\);\s*$/, 'globalThis.jointTest = { state, elements, renderJointPreview, updateJointSelection, selectedJointInvoices, selectedJointDownloadInvoices }; })();');
+  const sandbox = { document, window: { addEventListener() {} }, URLSearchParams, Intl, console,
+    fetch: () => assert.fail('Selection must not make network requests') };
+  vm.runInNewContext(source, sandbox);
+  return sandbox.jointTest;
+};
+
+const preview = () => ({ company: { name: 'Empresa de teste', cnpj: '12345678000199' },
+  recipients: [{ email: 'test@example.com' }], invoices: ['101', '102', '103'].map(id => ({
+    id, balance: 10, proof: 'confirmed', snapshot: {}, issuedAt: '2026-12-01', dueAt: '2026-12-10'
+  })) });
+const ids = invoices => Array.from(invoices, invoice => invoice.id);
+
+test('checkboxes substituem as ações de ignorar e ficam na coluna Envio', () => {
+  const api = setup();
+  api.renderJointPreview(preview());
+  assert.equal(api.elements.jointRows.children[0].children.length, 5);
+  assert.equal(api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]').length, 3);
+  assert.equal(api.elements.jointSelectAll.checked, true);
+  assert.equal(api.elements.jointSelectAll.indeterminate, false);
+  assert.equal(api.elements.jointSendButton.textContent, 'Enviar selecionadas');
+});
+
+test('seleção individual atualiza contagem, download e estado intermediário sem recriar linhas', () => {
+  const api = setup();
+  api.renderJointPreview(preview());
+  const firstRow = api.elements.jointRows.children[0];
+  const checkbox = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]')[0];
+  checkbox.checked = false;
+  checkbox.listeners.change();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['102', '103']);
+  assert.deepEqual(ids(api.selectedJointDownloadInvoices()), ['102', '103']);
+  assert.equal(api.elements.jointSelectAll.checked, false);
+  assert.equal(api.elements.jointSelectAll.indeterminate, true);
+  assert.match(api.elements.jointTotal.textContent, /2 selecionada/);
+  assert.equal(api.elements.jointRows.children[0], firstRow);
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal(api.elements.jointSelectAll.checked, true);
+});
+
+test('cabeçalho desmarca e seleciona todas, desabilitando envio quando a seleção está vazia', () => {
+  const api = setup();
+  api.renderJointPreview(preview());
+  api.elements.jointSelectAll.checked = false;
+  api.elements.jointSelectAll.listeners.change();
+  assert.deepEqual(ids(api.selectedJointInvoices()), []);
+  assert.equal(api.elements.jointSendButton.disabled, true);
+  assert.equal(api.elements.jointDownloadButton.disabled, true);
+  api.elements.jointSelectAll.checked = true;
+  api.elements.jointSelectAll.listeners.change();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+  assert.equal(api.elements.jointSendButton.disabled, false);
+});
+
+test('faturas já enviadas continuam sujeitas à confirmação para reenvio', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].jointSent = true;
+  api.renderJointPreview(data);
+  assert.deepEqual(ids(api.selectedJointInvoices(false)), ['102', '103']);
+  assert.deepEqual(ids(api.selectedJointInvoices(true)), ['101', '102', '103']);
+  assert.equal(api.elements.jointSelectAll.checked, true);
+});
+
+test('seleção não ignora bloqueios e não libera resultados incertos', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].blocked = true;
+  data.invoices[0].blockKind = 'manual';
+  data.invoices[1].sendReview = true;
+  api.state.jointExcludedIds.add('102');
+  api.renderJointPreview(data);
+  assert.equal(api.elements.jointSendButton.disabled, true);
+  const [blocked, review] = api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]');
+  assert.equal(review.disabled, true);
+  api.elements.jointSelectAll.checked = true;
+  api.elements.jointSelectAll.listeners.change();
+  assert.equal(api.state.jointExcludedIds.has('102'), true);
+  blocked.checked = false;
+  blocked.listeners.change();
+  assert.deepEqual(ids(api.selectedJointInvoices(true)), ['103']);
+  assert.equal(api.elements.jointSendButton.disabled, false);
+});
+
+test('carregamento trava seleção e lista vazia desabilita o cabeçalho', () => {
+  const api = setup();
+  api.renderJointPreview(preview());
+  api.state.loading = true;
+  api.updateJointSelection();
+  assert.equal(api.elements.jointSelectAll.disabled, true);
+  assert.ok(api.elements.jointRows.querySelectorAll('[data-joint-invoice-id]').every(input => input.disabled));
+  api.elements.jointSelectAll.checked = false;
+  api.elements.jointSelectAll.listeners.change();
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102', '103']);
+  api.state.loading = false;
+  api.renderJointPreview({ ...preview(), invoices: [] });
+  assert.equal(api.elements.jointSelectAll.checked, false);
+  assert.equal(api.elements.jointSelectAll.disabled, true);
+});
+
+test('nova tentativa mantém o rótulo Enviar selecionadas e a seleção anterior', () => {
+  const api = setup();
+  const data = preview();
+  data.invoices[0].prepareError = 'HTTP 429';
+  api.state.jointExcludedIds.add('103');
+  api.state.jointSendRetry = true;
+  api.renderJointPreview(data);
+  assert.equal(api.elements.jointSendButton.textContent, 'Enviar selecionadas');
+  assert.match(api.elements.jointSendButton.title, /Tentar novamente/);
+  assert.deepEqual(ids(api.selectedJointInvoices()), ['101', '102']);
+});

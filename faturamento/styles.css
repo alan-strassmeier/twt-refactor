@@ -1709,6 +1709,24 @@ body.modal-open {
 
 .joint-billing-ignored { opacity: .6; }
 
+.joint-billing-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.joint-billing-selection input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--blue-600, #287fc1);
+  cursor: pointer;
+}
+
+.joint-billing-selection input:disabled { cursor: not-allowed; }
+
 .joint-billing-actions {
   padding: 18px 24px 24px;
   display: flex;

@@ -20,6 +20,7 @@
     jointRecipients: document.getElementById('jointBillingRecipients'),
     jointTotal: document.getElementById('jointBillingTotal'),
     jointRows: document.getElementById('jointBillingRows'),
+    jointSelectAll: document.getElementById('jointBillingSelectAll'),
     jointRefreshButton: document.getElementById('refreshJointBillingButton'),
     jointDownloadButton: document.getElementById('downloadJointBillingPdfButton'),
     jointSendButton: document.getElementById('sendJointBillingButton'),
@@ -639,6 +640,18 @@
   };
 
   const updateJointSelection = () => {
+    const selectable = (state.jointPreview?.invoices || []).filter((invoice) => !invoice.sendReview);
+    const checked = selectable.filter((invoice) => !state.jointExcludedIds.has(invoice.id)).length;
+    elements.jointSelectAll.checked = selectable.length > 0 && checked === selectable.length;
+    elements.jointSelectAll.indeterminate = checked > 0 && checked < selectable.length;
+    elements.jointSelectAll.disabled = state.loading || !selectable.length;
+    const invoiceById = new Map((state.jointPreview?.invoices || []).map((invoice) => [invoice.id, invoice]));
+    elements.jointRows.querySelectorAll('[data-joint-invoice-id]').forEach((checkbox) => {
+      const invoice = invoiceById.get(checkbox.dataset.jointInvoiceId);
+      checkbox.checked = !state.jointExcludedIds.has(checkbox.dataset.jointInvoiceId);
+      checkbox.disabled = state.loading || Boolean(invoice?.sendReview);
+      checkbox.closest('tr').classList.toggle('joint-billing-ignored', !checkbox.checked);
+    });
     if (state.jointInitialRetryCategory) {
       elements.jointTotal.textContent = 'Lista ainda não carregada';
       elements.jointRefreshButton.disabled = true;
@@ -666,8 +679,9 @@
       || downloadable.some(blocksJointDownload);
     elements.jointRefreshButton.title = errorCount
       ? `Reconsultar somente ${errorCount} fatura(s) com erro` : 'Nenhuma fatura com erro para atualizar';
-    elements.jointSendButton.textContent = needsRetry || state.jointSendRetry
-      ? 'Tentar novamente' : 'Enviar cobrança conjunta';
+    elements.jointSendButton.textContent = 'Enviar selecionadas';
+    elements.jointSendButton.title = needsRetry || state.jointSendRetry
+      ? 'Tentar novamente somente as faturas selecionadas que ainda não foram enviadas' : '';
     const sendCandidates = selectedJointInvoices(true);
     const newCandidates = selectedJointInvoices(false);
     const canSendNew = newCandidates.length && !newCandidates.some(blocksJointSend);
@@ -696,31 +710,35 @@
         note.textContent = 'Valor da listagem; pendente de confirmação';
         balanceCell.appendChild(note);
       }
-      const status = appendCell(row, invoice.sendReview ? 'Conferir envio nos logs'
+      const status = document.createElement('td');
+      const selection = document.createElement('label');
+      selection.className = 'joint-billing-selection';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.jointInvoiceId = invoice.id;
+      checkbox.checked = !ignored;
+      checkbox.disabled = state.loading || invoice.sendReview;
+      checkbox.setAttribute('aria-label', `Selecionar fatura ${invoice.id} para envio`);
+      checkbox.addEventListener('change', () => {
+        if (state.loading || invoice.sendReview) return;
+        if (checkbox.checked) state.jointExcludedIds.delete(invoice.id);
+        else state.jointExcludedIds.add(invoice.id);
+        updateJointSelection();
+      });
+      const statusText = document.createElement('span');
+      statusText.textContent = invoice.sendReview ? 'Conferir envio nos logs'
         : invoice.jointSent ? 'Já enviado em conjunto'
           : invoice.blocked ? 'Bloqueado'
           : invoice.prepareError ? 'Erro nos anexos'
-            : invoice.preparedToken ? 'Anexos prontos' : 'Disponível');
+            : invoice.preparedToken ? 'Anexos prontos' : 'Disponível';
+      selection.append(checkbox, statusText);
+      status.appendChild(selection);
       if (invoice.blockReason || invoice.prepareError) {
         const reason = document.createElement('small');
         reason.textContent = invoice.prepareError || invoice.blockReason;
         status.appendChild(reason);
       }
-      const action = document.createElement('td');
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'button button-quiet';
-      toggle.disabled = state.loading || invoice.sendReview;
-      toggle.textContent = invoice.sendReview ? 'Conferir nos logs'
-        : ignored ? 'Incluir nesta seleção' : 'Ignorar nesta seleção';
-      toggle.setAttribute('aria-pressed', String(ignored));
-      toggle.addEventListener('click', () => {
-        if (state.jointExcludedIds.has(invoice.id)) state.jointExcludedIds.delete(invoice.id);
-        else state.jointExcludedIds.add(invoice.id);
-        renderJointPreview(preview);
-      });
-      action.appendChild(toggle);
-      row.appendChild(action);
+      row.appendChild(status);
       return row;
     }));
     updateJointSelection();
@@ -734,7 +752,7 @@
     } else if (selected.some(blocksJointSend)) {
       const blocked = selected.filter(blocksJointSend);
       setMessage(`Faturas que impedem o envio: ${blocked.map(jointBlockLabel).join('; ')}. `
-        + 'Ignore-as neste envio para continuar com as demais.', 'warning');
+        + 'Desmarque-as na coluna Envio para continuar com as demais.', 'warning');
     } else if (selected.some(needsJointInvoiceData)) {
       const pending = selected.filter(needsJointInvoiceData);
       setMessage(`${pending.length} fatura(s) sem confirmação: ${pending.map(jointBlockLabel).join('; ')}. `
@@ -820,7 +838,7 @@
       setMessage(limited
         ? `${summary} A Brudam limitou parte das consultas (HTTP 429). Tente novamente mais tarde apenas as que falharam; as demais foram mantidas nesta página.`
         : `${summary}${remaining ? ' Clique em Tentar novamente para consultar só as que falharam.' : ''}`
-          + `${blocked ? ` ${blocked} fatura(s) bloqueada(s) precisam ser ignoradas neste envio.` : ''}`,
+          + `${blocked ? ` ${blocked} fatura(s) bloqueada(s) precisam ser desmarcadas na coluna Envio.` : ''}`,
       remaining || blocked ? 'warning' : 'success');
     } finally {
       setLoading(false);
@@ -1822,6 +1840,16 @@
     setMessage('Selecione a empresa para consultar as faturas.', '');
   });
 
+  elements.jointSelectAll.addEventListener('change', () => {
+    if (state.loading) return;
+    for (const invoice of state.jointPreview?.invoices || []) {
+      if (invoice.sendReview) continue;
+      if (elements.jointSelectAll.checked) state.jointExcludedIds.delete(invoice.id);
+      else state.jointExcludedIds.add(invoice.id);
+    }
+    updateJointSelection();
+  });
+
   elements.jointRefreshButton.addEventListener('click', async () => {
     await retryJointErrors(state.jointPreview);
   });
@@ -2008,7 +2036,7 @@
       }
       if (selectedJointInvoices().length) {
         setMessage(`${sentBatches} e-mail(s) aceito(s), ${sentInvoices} fatura(s) enviada(s) e `
-          + `${outcome.errors} não enviada(s). Tente novamente apenas as pendentes ou ignore-as neste envio.`,
+          + `${outcome.errors} não enviada(s). Tente novamente apenas as pendentes ou desmarque-as na coluna Envio.`,
         'warning');
         return;
       }
