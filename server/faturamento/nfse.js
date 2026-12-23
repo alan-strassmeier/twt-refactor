@@ -43,7 +43,7 @@ const invoiceIssuerCnpj = (invoice, doccob) => digits(
 
 const clientFromCompany = (company, fallback = {}) => {
   const client = {
-    document: digits(firstValue(company, ['cnpj', 'cpf_cnpj', 'documento']) || fallback.document),
+    document: digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']) || fallback.document),
     name: String(
       firstValue(company, ['razao', 'razao_social', 'xNome', 'fantasia']) || fallback.name || ''
     ).trim(),
@@ -54,7 +54,7 @@ const clientFromCompany = (company, fallback = {}) => {
     complement: String(firstValue(company, ['complemento', 'xCpl']) || '').trim(),
     district: String(firstValue(company, ['bairro', 'xBairro']) || '').trim()
   };
-  if (client.document.length !== 14) throw validationError('CNPJ do tomador não está completo.');
+  if (![11, 14].includes(client.document.length)) throw validationError('CPF ou CNPJ do tomador não está completo.');
   if (!client.name) throw validationError('Razão social do tomador não está preenchida.');
   if (client.municipalityCode.length !== 7 || client.zipCode.length !== 8 ||
       !client.street || !client.number || !client.district) {
@@ -101,13 +101,14 @@ const resolveInvoiceNfseData = async (invoiceId, dependencies = {}) => {
   if (!competence) throw validationError('A fatura não possui data de emissão válida.');
   const amount = Number(normalized.total ?? doccob?.invoice?.total);
   if (!Number.isFinite(amount) || amount <= 0) throw validationError('A fatura não possui valor total válido.');
-  if (clientDocument.length !== 14) throw validationError('CNPJ do tomador não está completo.');
+  if (![11, 14].includes(clientDocument.length)) throw validationError('CPF ou CNPJ do tomador não está completo.');
   const company = await getCompany(clientDocument);
   if (!company) throw validationError('Cadastro do tomador não encontrado na Brudam.');
   const client = clientFromCompany(company, {
     document: clientDocument,
     name: normalized.client
   });
+  if (client.document !== clientDocument) throw validationError('O CPF ou CNPJ do tomador não corresponde à fatura.');
   return {
     invoice: {
       id: normalizedInvoiceId,

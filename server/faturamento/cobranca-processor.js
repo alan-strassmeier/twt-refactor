@@ -1105,7 +1105,7 @@ const resendBillingInvoice = async (invoiceId, dependencies = {}) => {
   } catch (error) {
     lookupError = error;
   }
-  if (!invoice && clientCnpj.length === 14) {
+  if (!invoice && [11, 14].includes(clientCnpj.length)) {
     try {
       const result = await fetch({ cnpj: clientCnpj, limit: 100 });
       invoice = result.invoices?.find((item) => (
@@ -1117,7 +1117,7 @@ const resendBillingInvoice = async (invoiceId, dependencies = {}) => {
     }
   }
   if (!invoice) {
-    if (lookupError && clientCnpj.length !== 14) throw lookupError;
+    if (lookupError && ![11, 14].includes(clientCnpj.length)) throw lookupError;
     throw Object.assign(new Error('Fatura não encontrada na Brudam.'), {
       statusCode: 404,
       expose: true
@@ -1170,7 +1170,7 @@ const resendBillingInvoice = async (invoiceId, dependencies = {}) => {
     fetchPendingInvoice: dependencies.fetchPendingInvoice || (async ({ id, limit }) => {
       const exact = await fetch({ id, limit });
       if ((exact?.invoices || []).some((item) => String(item.id) === normalizedId)) return exact;
-      if (clientCnpj.length === 14) return fetch({ cnpj: clientCnpj, limit });
+      if ([11, 14].includes(clientCnpj.length)) return fetch({ cnpj: clientCnpj, limit });
       return exact;
     }),
     getDelivery: async () => null,

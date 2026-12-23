@@ -17,6 +17,7 @@ const text = (parent, name, fallback = '-') => clean(first(parent, name)?.textCo
 
 const formatCnpj = (value) => {
   const number = digits(value);
+  if (number.length === 11) return number.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
   return number.length === 14
     ? number.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
     : clean(value);
@@ -108,7 +109,7 @@ const parseNfseXml = (xml) => {
       address: issuerAddress
     },
     client: {
-      document: formatCnpj(text(client, 'CNPJ')),
+      document: formatCnpj(text(client, 'CNPJ', '') || text(client, 'CPF')),
       name: text(client, 'xNome'),
       phone: text(client, 'fone'),
       email: text(client, 'email'),
@@ -258,7 +259,7 @@ const buildDanfsePdf = async (xml) => {
     y += 86;
 
     y = sectionTitle(doc, y, 'TOMADOR / ADQUIRENTE');
-    labelValue(doc, PAGE.margin + 4, y + 5, 175, 'CNPJ', data.client.document);
+    labelValue(doc, PAGE.margin + 4, y + 5, 175, digits(data.client.document).length === 11 ? 'CPF' : 'CNPJ', data.client.document);
     labelValue(doc, PAGE.margin + 185, y + 5, 376, 'NOME EMPRESARIAL', data.client.name, { bold: true });
     labelValue(doc, PAGE.margin + 4, y + 32, 360, 'ENDEREÇO', addressLine(data.client.address));
     labelValue(doc, PAGE.margin + 370, y + 32, 105, 'CÓDIGO IBGE', data.client.address.municipalityCode);

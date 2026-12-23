@@ -2,6 +2,7 @@ const { requiresTedDocForCategory } = require('./billing-rules');
 const boletoStore = require('./boleto-store');
 const cobrancaStore = require('./cobranca-store');
 const { isTerminalBillingFailure } = require('./billing-failures');
+const { resolveDoccobPendingStatus } = require('./doccob-pending-status');
 
 const digits = (value) => String(value || '').replace(/\D/g, '');
 
@@ -67,6 +68,10 @@ const financialState = (invoice, now = new Date()) => {
 };
 
 const documentState = (pending, logs = []) => {
+  if (pending?.doccobLocated) {
+    return controlState('doccob_located', 'DOCCOB localizado', 'success',
+      'Documento localizado; demais documentos e envio ainda dependem do processamento.');
+  }
   if (pending?.reason === 'queued' && !logs.length) {
     return controlState('queued', 'Aguardando processamento', 'neutral');
   }
@@ -201,7 +206,11 @@ const enrichInvoicesWithControl = async (invoices, dependencies = {}) => {
     getBankSlipRecords(invoices.map((invoice) => invoice.id)),
     listCategories()
   ]);
-  const pendingByInvoice = new Map(pending.map((record) => [digits(record.invoiceId), record]));
+  const invoiceIds = new Set(invoices.map(invoice => digits(invoice.id)));
+  const currentPending = await resolveDoccobPendingStatus(
+    pending.filter(record => invoiceIds.has(digits(record.invoiceId))),
+    { findDoccob: dependencies.findDoccobForInvoice });
+  const pendingByInvoice = new Map(currentPending.map((record) => [digits(record.invoiceId), record]));
   const logsByInvoice = groupByInvoice(logs);
   const categoriesByCnpj = new Map(categories.map((category) => [digits(category.cnpj), category]));
   return invoices.map((invoice) => {
@@ -354,7 +363,7 @@ const buildInvoiceTimeline = ({ invoice, pending = null, logs = [], bankRecord =
     title: bankRecord.state === 'ready' ? 'Boleto registrado' : 'Tentativa de boleto',
     description: paymentState(invoice, bankRecord).label
   });
-  if (pending && (pending.reason !== 'queued' || !logs.length)) timeline.push({
+  if (pending && !pending.doccobLocated && (pending.reason !== 'queued' || !logs.length)) timeline.push({
     at: pending.lastCheckedAt || pending.firstSeenAt,
     type: 'pending',
     title: issueFromPending(pending, new Date()).title,

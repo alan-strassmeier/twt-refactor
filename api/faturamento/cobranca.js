@@ -18,6 +18,7 @@ const {
 } = require('../../server/faturamento/cobranca-processor');
 const { fetchInvoices } = require('../../server/faturamento/brudam');
 const { findDoccobForInvoice } = require('../../server/faturamento/r2-doccob');
+const { withLocatedDoccob, resolveDoccobPendingStatus } = require('../../server/faturamento/doccob-pending-status');
 const { getBankSlipRecord } = require('../../server/faturamento/boleto-store');
 const {
   listJointBilling, listJointBillingCtes, previewJointBilling, refreshJointBillingInvoice,
@@ -252,7 +253,7 @@ const handlePending = async (req, res) => {
     return;
   }
   const [pending, logs, lastRun, dismissedIssues, categories] = await Promise.all([
-    store.listPending(),
+    store.listPending().then(records => resolveDoccobPendingStatus(records)),
     store.filteredLogs(),
     store.getLastRun(),
     store.listDismissedIssues(),
@@ -355,7 +356,7 @@ const handleInvoiceDetail = async (req, res, query) => {
     [11, 14].includes(clientCnpj.length) ? store.getCategory(clientCnpj) : Promise.resolve(null),
     store.getInvoiceBlock(invoiceId)
   ]);
-  const pending = pendingRecords.find((record) => String(record.invoiceId) === invoiceId) || null;
+  let pending = pendingRecords.find((record) => String(record.invoiceId) === invoiceId) || null;
   let doccob = null;
   let doccobError = '';
   try {
@@ -369,6 +370,7 @@ const handleInvoiceDetail = async (req, res, query) => {
   }
   const cteCount = (Array.isArray(doccob?.transports) ? doccob.transports : [])
     .filter((transport) => transport?.accessKey).length;
+  pending = withLocatedDoccob(pending, doccob);
   const controls = invoiceControl(invoice, { pending, logs, bankRecord, category });
   if (doccob && isDslIssuer(doccob.invoice?.issuerCnpj) && cteCount === 0) {
     controls.documents = {

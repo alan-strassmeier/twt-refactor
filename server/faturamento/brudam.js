@@ -184,7 +184,7 @@ const buildInvoiceQuery = (input = {}, options = {}) => {
   const cnpj = String(input.cnpj || '').replace(/\D/g, '');
   let exactCnpj = null;
   if (cnpj) {
-    if (cnpj.length !== 14) throw Object.assign(new Error('CNPJ inválido.'), { statusCode: 422 });
+    if (![11, 14].includes(cnpj.length)) throw Object.assign(new Error('CPF ou CNPJ inválido.'), { statusCode: 422 });
     exactCnpj = cnpj;
     params.set('cnpj', cnpj);
   }
@@ -247,8 +247,8 @@ const normalizeInvoice = (invoice) => {
     paidAt: firstValue(invoice, ['data_pagamento', 'data_pgto', 'pagamento', 'data_liquidacao']),
     client: firstValue(client, ['fantasia', 'razao', 'nome']) ||
       firstValue(invoice, ['cliente_nome', 'nome_cliente', 'razao_social_cliente', 'empresa']) || '',
-    clientDocument: firstValue(client, ['cnpj', 'documento']) ||
-      firstValue(invoice, ['cnpj_cliente']) || '',
+    clientDocument: firstValue(client, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']) ||
+      firstValue(invoice, ['cnpj_cliente', 'cpf_cliente', 'cpf_cnpj_cliente']) || '',
     ...(issuerDocument ? { issuerDocument: String(issuerDocument) } : {}),
     total,
     paid,

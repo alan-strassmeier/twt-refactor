@@ -107,8 +107,8 @@ const buildDpsXml = ({ fiscal, client, invoice, dpsNumber, issuedAt = new Date()
   const issuerCnpj = digits(fiscal.issuerCnpj);
   const clientCnpj = digits(client.document);
   const municipalityCode = digits(fiscal.municipalityCode);
-  if (issuerCnpj.length !== 14 || clientCnpj.length !== 14) {
-    throw Object.assign(new Error('CNPJ do prestador ou tomador inválido.'), { statusCode: 422 });
+  if (issuerCnpj.length !== 14 || ![11, 14].includes(clientCnpj.length)) {
+    throw Object.assign(new Error('CNPJ do prestador ou CPF/CNPJ do tomador inválido.'), { statusCode: 422 });
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(invoice.competence || ''))) {
     throw Object.assign(new Error('Data de competência da NFS-e inválida.'), { statusCode: 422 });
@@ -144,7 +144,7 @@ const buildDpsXml = ({ fiscal, client, invoice, dpsNumber, issuedAt = new Date()
     '<regTrib><opSimpNac>3</opSimpNac><regApTribSN>1</regApTribSN><regEspTrib>0</regEspTrib></regTrib>',
     '</prest>',
     '<toma>',
-    `<CNPJ>${clientCnpj}</CNPJ>`,
+    clientCnpj.length === 11 ? `<CPF>${clientCnpj}</CPF>` : `<CNPJ>${clientCnpj}</CNPJ>`,
     `<xNome>${xmlEscape(requiredText(client.name, 'Razão social do tomador', 150))}</xNome>`,
     addressXml(client),
     '</toma>',

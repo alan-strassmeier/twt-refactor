@@ -174,7 +174,7 @@ const fetchExactInvoice = async (id, dependencies = {}) => {
 
 const companyCandidates = async (cnpjInput, dependencies = {}, onlyInvoiceIds = null) => {
   const cnpj = digits(cnpjInput);
-  if (cnpj.length !== 14) throw fail('Informe um CNPJ válido.', 422);
+  if (![11, 14].includes(cnpj.length)) throw fail('Informe um CPF ou CNPJ válido.', 422);
   const getCategory = dependencies.getCategory || store.getCategory;
   const fetch = dependencies.fetchInvoices || fetchInvoices;
   const category = await getCategory(cnpj);
@@ -243,7 +243,7 @@ const listJointBilling = async (cnpjInput, dependencies = {}) => {
 
 const listJointBillingCtes = async ({ cnpj: cnpjInput, invoices }, dependencies = {}) => {
   const cnpj = digits(cnpjInput);
-  if (cnpj.length !== 14 || !Array.isArray(invoices) || !invoices.length || invoices.length > 1000
+  if (![11, 14].includes(cnpj.length) || !Array.isArray(invoices) || !invoices.length || invoices.length > 1000
     || invoices.some((item) => !/^[1-9]\d{0,19}$/.test(String(item?.id || ''))
       || (item.issuedAt && !/^\d{4}-\d{2}-\d{2}$/.test(String(item.issuedAt))))) {
     throw fail('Informe uma empresa e faturas válidas para consultar os CT-es.', 422);
@@ -337,7 +337,7 @@ const refreshJointBillingInvoice = async ({ cnpj: cnpjInput, invoiceId: requeste
   includePdfData = false }, dependencies = {}) => {
   const cnpj = digits(cnpjInput);
   const id = invoiceId(requestedId);
-  if (cnpj.length !== 14 || !/^\d{1,20}$/.test(String(requestedId || '')) || !/^\d+$/.test(id)
+  if (![11, 14].includes(cnpj.length) || !/^\d{1,20}$/.test(String(requestedId || '')) || !/^\d+$/.test(id)
     || BigInt(id) === 0n) {
     throw fail('Informe uma empresa e uma fatura válidas para atualizar.', 422);
   }
@@ -447,7 +447,7 @@ const prepareJointBillingInvoice = async ({ cnpj: cnpjInput, invoiceId: requeste
   proof, snapshot }, dependencies = {}) => {
   const cnpj = digits(cnpjInput);
   const id = invoiceId(requestedId);
-  if (cnpj.length !== 14 || !/^\d{1,20}$/.test(String(requestedId || '')) || id === '0') {
+  if (![11, 14].includes(cnpj.length) || !/^\d{1,20}$/.test(String(requestedId || '')) || id === '0') {
     throw fail('Informe uma empresa e uma fatura válidas para preparar os anexos.', 422);
   }
   const invoice = invoiceFromProof(proof, id, cnpj, dependencies);
@@ -482,7 +482,7 @@ const downloadJointBillingPdf = async ({ cnpj: cnpjInput, invoiceIds, invoicePro
     throw fail(`Selecione entre 1 e ${MAX_INVOICES_PER_DOWNLOAD} faturas distintas para baixar um PDF.`, 422);
   }
   const cnpj = digits(cnpjInput);
-  if (cnpj.length !== 14) throw fail('Informe um CNPJ válido.', 422);
+  if (![11, 14].includes(cnpj.length)) throw fail('Informe um CPF ou CNPJ válido.', 422);
   const proofById = new Map(Array.isArray(invoiceProofs)
     ? invoiceProofs.map((item) => [invoiceId(item?.id), item?.proof]) : []);
   const packageById = new Map(Array.isArray(invoicePackages)
@@ -525,7 +525,7 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
     throw fail(`Cada e-mail pode conter no máximo ${MAX_INVOICES_PER_EMAIL} faturas. Divida o envio em grupos menores.`, 413);
   }
   const cnpj = digits(cnpjInput);
-  if (cnpj.length !== 14) throw fail('Informe um CNPJ válido.', 422);
+  if (![11, 14].includes(cnpj.length)) throw fail('Informe um CPF ou CNPJ válido.', 422);
   const proofById = new Map(Array.isArray(invoiceProofs)
     ? invoiceProofs.map((item) => [invoiceId(item?.id), item?.proof]) : []);
   if (!Array.isArray(invoiceProofs) || proofById.size !== expectedIds.length

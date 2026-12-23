@@ -24,7 +24,7 @@ module.exports = async (req, res) => {
     const { id } = queryFromRequest(req);
     let data = await fetchInvoicePdfData(id, { requireDoccob: true });
     const clientCnpj = String(data?.client?.document || '').replace(/\D/g, '');
-    const category = clientCnpj.length === 14 ? await store.getCategory(clientCnpj) : null;
+    const category = [11, 14].includes(clientCnpj.length) ? await store.getCategory(clientCnpj) : null;
     data = applyCategoryBillingMethod(data, category);
     const pdf = await buildInvoicePdf(data);
     const invoiceNumber = safeFilenameNumber(data.invoice.id || id);

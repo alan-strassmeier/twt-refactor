@@ -72,6 +72,7 @@ const digits = (value) => String(value || '').replace(/\D/g, '');
 
 const formatCnpj = (value) => {
   const normalized = digits(value);
+  if (normalized.length === 11) return normalized.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
   return normalized.length === 14
     ? normalized.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
     : safeText(value);
@@ -121,7 +122,8 @@ const exactInvoiceRecord = (invoices, invoiceId) => invoices.find((invoice) => {
 const companyFromPayload = (payload, cnpj) => {
   const expected = digits(cnpj);
   if (!payload || Number(payload.status) !== 1 || !Array.isArray(payload.data)) return null;
-  return payload.data.find((company) => digits(company?.cnpj) === expected) || null;
+  return payload.data.find((company) =>
+    digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento'])) === expected) || null;
 };
 
 const normalizedCompany = (company, fallback = {}) => {
@@ -140,7 +142,7 @@ const normalizedCompany = (company, fallback = {}) => {
       fallback.name
     ),
     tradeName: safeText(firstValue(company, ['fantasia', 'xFant']) || fallback.tradeName || '', ''),
-    document: firstValue(company, ['cnpj', 'cpf_cnpj', 'nDoc']) || fallback.document || '',
+    document: firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'nDoc']) || fallback.document || '',
     stateRegistration: firstValue(company, ['ie', 'inscricao_estadual', 'IE']) ||
       fallback.stateRegistration || '',
     phone: firstValue(company, ['telefone', 'fone', 'nFone']) || fallback.phone || '',
@@ -410,7 +412,7 @@ const resolveDoccobTransportDetail = async (transport, get = authenticatedGet) =
 
 const fetchCompany = async (cnpj) => {
   const normalized = digits(cnpj);
-  if (normalized.length !== 14) return null;
+  if (![11, 14].includes(normalized.length)) return null;
   const result = await authenticatedGet(
     `/cadastro/empresas?${new URLSearchParams({ cnpj: normalized })}`
   );
@@ -775,7 +777,7 @@ const clientAddressLines = (client) => {
     client.address,
     location,
     [
-      client.document ? `CNPJ: ${formatCnpj(client.document)}` : '',
+      client.document ? `${digits(client.document).length === 11 ? 'CPF' : 'CNPJ'}: ${formatCnpj(client.document)}` : '',
       client.phone ? `Fone: ${client.phone}` : ''
     ].filter(Boolean).join('     ')
   ].filter(Boolean);

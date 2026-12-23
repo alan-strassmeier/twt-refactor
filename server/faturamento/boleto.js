@@ -72,7 +72,7 @@ const saoPauloDate = (value) => {
 const validationError = (message) => Object.assign(new Error(message), { statusCode: 422 });
 
 const payerFromCompany = (company, fallback = {}) => {
-  const taxId = digits(firstValue(company, ['cnpj', 'cpf_cnpj', 'documento']) || fallback.taxId);
+  const taxId = digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']) || fallback.taxId);
   const name = String(
     firstValue(company, ['razao', 'razao_social', 'nome', 'fantasia']) || fallback.name || ''
   ).trim().slice(0, 40);
@@ -169,10 +169,14 @@ const resolveInvoiceBillingData = async (invoiceId, dependencies = {}, options =
   if (dueAt < today && !options.allowExpiredDueDate) {
     throw validationError('O vencimento da fatura já passou. Atualize o vencimento na Brudam antes de gerar o boleto.');
   }
-  if (clientCnpj.length !== 14) throw validationError('CNPJ do cliente não está completo.');
+  if (![11, 14].includes(clientCnpj.length)) throw validationError('CPF ou CNPJ do cliente não está completo.');
 
   const company = await getCompany(clientCnpj);
   if (!company) throw validationError('Cadastro do pagador não encontrado na Brudam.');
+  const companyDocument = digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']));
+  if (companyDocument && companyDocument !== clientCnpj) {
+    throw validationError('O CPF ou CNPJ do pagador não corresponde à fatura.');
+  }
   const getBillingCategory = dependencies.getBillingCategory || billingStore.getCategory;
   let billingCategory;
   try {
