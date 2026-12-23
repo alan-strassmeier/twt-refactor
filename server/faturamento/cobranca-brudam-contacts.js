@@ -24,7 +24,7 @@ const field = (value, names) => {
   return '';
 };
 
-const companyCnpj = (company) => digits(field(company, ['cnpj', 'cpf_cnpj', 'documento']));
+const companyCnpj = (company) => digits(field(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']));
 
 const companyFromPayload = (payload, cnpj) => {
   const expected = digits(cnpj);
@@ -49,8 +49,8 @@ const contactsFromCompany = (company) => groupContacts(company).map((contact) =>
 
 const fetchCompany = async (cnpj, get = authenticatedGet) => {
   const normalizedCnpj = digits(cnpj);
-  if (normalizedCnpj.length !== 14) {
-    throw Object.assign(new Error('Informe um CNPJ com 14 números.'), { statusCode: 422 });
+  if (![11, 14].includes(normalizedCnpj.length)) {
+    throw Object.assign(new Error('Informe um CPF com 11 números ou CNPJ com 14 números.'), { statusCode: 422 });
   }
   const result = await get(companyLookupPath({ cnpj: normalizedCnpj }));
   if (!result?.response?.ok) {
@@ -60,7 +60,7 @@ const fetchCompany = async (cnpj, get = authenticatedGet) => {
   }
   const company = companyFromPayload(result.payload, normalizedCnpj);
   if (!company) {
-    throw Object.assign(new Error('Empresa não encontrada na Brudam para o CNPJ informado.'), {
+    throw Object.assign(new Error('Cadastro não encontrado na Brudam para o CPF ou CNPJ informado.'), {
       statusCode: 404
     });
   }
@@ -81,11 +81,11 @@ const syncCompanyContacts = async (cnpj, dependencies = {}) => {
 const registerCompany = async (input, dependencies = {}) => {
   const storage = dependencies.store || store;
   const cnpj = digits(input?.cnpj);
-  if (cnpj.length !== 14) {
-    throw Object.assign(new Error('Informe um CNPJ com 14 números.'), { statusCode: 422 });
+  if (![11, 14].includes(cnpj.length)) {
+    throw Object.assign(new Error('Informe um CPF com 11 números ou CNPJ com 14 números.'), { statusCode: 422 });
   }
   if (await storage.getCategory(cnpj)) {
-    throw Object.assign(new Error('Este CNPJ já está cadastrado. Edite a empresa existente.'), {
+    throw Object.assign(new Error(`Este ${cnpj.length === 11 ? 'CPF' : 'CNPJ'} já está cadastrado. Edite a empresa existente.`), {
       statusCode: 409
     });
   }

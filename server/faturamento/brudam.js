@@ -309,7 +309,7 @@ const isCompanyRecord = (value) =>
   value &&
   typeof value === 'object' &&
   !Array.isArray(value) &&
-  (firstValue(value, ['cnpj', 'cpf_cnpj', 'documento']) !== null ||
+  (firstValue(value, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']) !== null ||
     firstValue(value, ['id', 'id_cliente', 'codigo']) !== null) &&
   firstValue(value, ['fantasia', 'nome_fantasia', 'razao', 'razao_social', 'nome']) !== null;
 
@@ -358,7 +358,7 @@ const companyLookupPath = (filter = {}) => {
   const params = new URLSearchParams();
   if (filter.cnpj !== undefined && filter.cnpj !== null) {
     const cnpj = String(filter.cnpj).replace(/\D/g, '');
-    if (cnpj.length !== 14) return '';
+    if (![11, 14].includes(cnpj.length)) return '';
     params.set('cnpj', cnpj);
   } else {
     const id = integer(filter.id, { min: 1 });

@@ -179,6 +179,7 @@
 
   const formatCnpj = (value) => {
     const number = String(value || '').replace(/\D/g, '');
+    if (number.length === 11) return number.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
     return number.length === 14
       ? number.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
       : value || '—';
@@ -1998,7 +1999,7 @@
     const cnpj = String(data.get('cnpj') || '').replace(/\D/g, '');
     const existing = state.categories.find((category) => category.cnpj === cnpj);
     if (existing) {
-      setMessage(`O CNPJ ${formatCnpj(cnpj)} já pertence à empresa ${existing.name}. Edite o cadastro existente.`, 'warning');
+      setMessage(`O ${cnpj.length === 11 ? 'CPF' : 'CNPJ'} ${formatCnpj(cnpj)} já pertence ao cadastro ${existing.name}. Edite o cadastro existente.`, 'warning');
       elements.categoryForm.elements.cnpj.focus();
       return;
     }

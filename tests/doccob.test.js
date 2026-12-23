@@ -375,6 +375,61 @@ test('consulta DOCCOBs em lote lê cada objeto uma vez e respeita CNPJ e fatura'
   assert.equal(lists, 1, 'Reutiliza vínculos em cache sem consultar R2 novamente');
 });
 
+test('busca individual aceita CPF com máscara e preserva o vínculo exato da fatura', async () => {
+  const cpf = '11144477735';
+  const id = '61110';
+  const content = cteDoccob.replaceAll('41870054000276', cpf).replaceAll('11532', id);
+  let prefixRead;
+  const match = await findDoccobForInvoice({ invoiceId: id, clientCnpj: '111.444.777-35',
+    config: null, storage: {
+      listObjects: async prefix => { prefixRead = prefix; return [{ Key: `${prefix}cpf.txt` }]; },
+      getObject: async () => content
+    } });
+  assert.equal(prefixRead, `brudam/clientes/${cpf}/doccob/`);
+  assert.equal(match.invoice.id, id);
+  assert.equal(match.invoice.clientCnpj, cpf);
+  assert.deepEqual(match.transports.map(item => item.cteNumber), ['15122-0', '15127-0']);
+});
+
+test('busca CPF recusa fatura de outro documento e outro número de fatura', async () => {
+  const cpf = '11144477735';
+  const id = '61111';
+  const contents = {
+    'outro-documento.txt': cteDoccob.replaceAll('11532', id),
+    'outra-fatura.txt': cteDoccob.replaceAll('41870054000276', cpf)
+  };
+  const match = await findDoccobForInvoice({ invoiceId: id, clientCnpj: cpf, config: null,
+    storage: {
+      listObjects: async () => Object.keys(contents).map(Key => ({ Key })),
+      getObject: async key => contents[key]
+    } });
+  assert.equal(match, null);
+});
+
+test('busca em lote aceita CPF e mantém zeros iniciais no caminho e na comparação', async () => {
+  const cpf = '01234567890';
+  const id = '61112';
+  const contents = cteDoccob.replaceAll('41870054000276', cpf).replaceAll('11532', id);
+  let reads = 0;
+  const matches = await findDoccobsForInvoices({ clientCnpj: '012.345.678-90',
+    invoices: [{ id }], config: null, storage: {
+      listObjects: async prefix => {
+        assert.equal(prefix, `brudam/clientes/${cpf}/doccob/`);
+        return [{ Key: `${prefix}documento.txt` }];
+      },
+      getObject: async () => { reads++; return contents; }
+    } });
+  assert.equal(reads, 1);
+  assert.equal(matches.get(id).invoice.clientCnpj, cpf);
+  assert.equal(matches.get(id).invoice.id, id);
+});
+
+test('documento com tamanho inválido não consulta o armazenamento', async () => {
+  const storage = { listObjects: async () => assert.fail('Documento inválido não deve listar R2') };
+  assert.equal(await findDoccobForInvoice({ invoiceId: '61113', clientCnpj: '123', config: null, storage }), null);
+  assert.equal((await findDoccobsForInvoices({ invoices: [{ id: '61113' }], clientCnpj: '123', config: null, storage })).size, 0);
+});
+
 test('só habilita R2 quando todas as credenciais privadas existem', () => {
   assert.equal(r2ConfigFromEnv({}), null);
   assert.deepEqual(r2ConfigFromEnv({

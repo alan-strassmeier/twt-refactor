@@ -11,7 +11,7 @@
   <script src="/faturamento/sort.js?v=1" defer></script>
   <script src="/faturamento/app.js?v=21" defer></script>
   <script src="/faturamento/cobranca-batches.js?v=4" defer></script>
-  <script src="/faturamento/cobranca.js?v=28" defer></script>
+  <script src="/faturamento/cobranca.js?v=29" defer></script>
   <script src="/faturamento/clientes-inativos.js?v=2" defer></script>
 </head>
 <body>
@@ -351,17 +351,17 @@
             <div class="collection-card-heading">
               <div>
                 <h2 id="collectionContactsTitle">E-mails para cobrança</h2>
-                <p>As empresas são identificadas pelo CNPJ. Abra uma categoria para gerenciar as pessoas.</p>
+                <p>Os cadastros são identificados pelo CPF ou CNPJ. Abra uma categoria para gerenciar os contatos.</p>
               </div>
               <form id="categorySearchForm" class="collection-heading-search" role="search">
                 <label for="categorySearchInput">Buscar empresa</label>
-                <input id="categorySearchInput" type="search" placeholder="Nome fantasia ou CNPJ" autocomplete="off" required>
+                <input id="categorySearchInput" type="search" placeholder="Nome, CPF ou CNPJ" autocomplete="off" required>
                 <button class="button button-quiet" type="submit">Buscar</button>
               </form>
             </div>
             <form class="collection-form category-form" id="categoryForm">
-              <label>CNPJ da empresa
-                <input name="cnpj" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="00.000.000/0000-00" required>
+              <label>CPF ou CNPJ
+                <input name="cnpj" type="text" inputmode="numeric" autocomplete="off" maxlength="18" placeholder="000.000.000-00 ou 00.000.000/0000-00" required>
               </label>
               <label>Nome fantasia
                 <input name="name" type="text" autocomplete="organization" maxlength="160" required>

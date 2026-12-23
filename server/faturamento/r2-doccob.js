@@ -161,7 +161,7 @@ const findDoccobForInvoice = async ({
   if (!config && !storage) return null;
   const normalizedCnpj = String(clientCnpj || '').replace(/\D/g, '');
   const normalizedInvoice = String(invoiceId || '').replace(/\D/g, '').replace(/^0+(?=\d)/, '');
-  if (normalizedCnpj.length !== 14 || !normalizedInvoice) return null;
+  if (![11, 14].includes(normalizedCnpj.length) || !normalizedInvoice) return null;
 
   const key = cacheKeyFor(normalizedCnpj, normalizedInvoice);
   const cached = cachedDoccob(key);
@@ -193,6 +193,7 @@ const findDoccobForInvoice = async ({
         const content = await activeStorage.getObject(object.Key);
         const doccob = parseDoccob(content, normalizedInvoice);
         return doccob.invoice?.id === normalizedInvoice
+          && String(doccob.invoice.clientCnpj || '').replace(/\D/g, '') === normalizedCnpj
           ? { ...doccob, objectKey: object.Key, lastModified: object.LastModified || null }
           : null;
       } catch (error) {
@@ -233,7 +234,7 @@ const findDoccobsForInvoices = async ({ invoices, clientCnpj,
   config = r2ConfigFromEnv(), storage = null }) => {
   const result = new Map();
   const cnpj = String(clientCnpj || '').replace(/\D/g, '');
-  if ((!config && !storage) || cnpj.length !== 14) return result;
+  if ((!config && !storage) || ![11, 14].includes(cnpj.length)) return result;
   const requested = new Map((Array.isArray(invoices) ? invoices : []).map((invoice) =>
     [String(invoice.id || '').replace(/\D/g, '').replace(/^0+(?=\d)/, ''), invoice]));
   requested.delete('');

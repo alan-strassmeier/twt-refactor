@@ -136,6 +136,15 @@ plano Hobby. Nela é possível cadastrar e excluir empresas por CNPJ, cadastrar,
 habilitar, desabilitar e excluir destinatários, consultar faturas aguardando
 DOCCOB e filtrar logs por fatura, data e CNPJ.
 
+No cadastro de empresas/contatos, o campo **CPF ou CNPJ** aceita documentos
+com 11 ou 14 dígitos, com ou sem máscara. Os números são normalizados antes
+da consulta, gravação e verificação de duplicidade, preservando zeros à
+esquerda. O campo interno continua chamado `cnpj` para compatibilidade com
+os registros existentes. Edição, contatos e exclusão usam a mesma identificação.
+Na integração cadastral, o filtro existente `cnpj` também recebe o CPF; a
+resposta deve corresponder ao documento solicitado (inclusive no campo `cpf`).
+Esse ajuste não altera regras de emissão fiscal ou parâmetros bancários.
+
 Ao cadastrar uma empresa, o sistema consulta `GET /cadastro/empresas` da
 Brudam pelo CNPJ e importa os contatos com e-mail existentes em `xGrupo`. O
 botão **Atualizar Contatos** repete a consulta e inclui somente os e-mails que
@@ -830,6 +839,12 @@ O caminho esperado dos arquivos é:
 ```text
 brudam/clientes/<CNPJ sem máscara>/doccob/*.txt
 ```
+
+A busca individual e em lote também aceita CPF com 11 dígitos no mesmo
+padrão de diretório: `brudam/clientes/<CPF sem máscara>/doccob/*.txt`.
+Zeros iniciais são preservados. O DOCCOB só é aceito quando contém o número
+exato da fatura e o documento do cliente solicitado; não há pesquisa em
+diretórios de outros clientes nem envio de e-mail durante a busca.
 
 Ao abrir uma fatura, o servidor localiza nesse diretório o DOCCOB cujo conteúdo
 possui o número exato da fatura. A identificação das remessas segue esta ordem:

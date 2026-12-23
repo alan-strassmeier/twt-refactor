@@ -57,8 +57,8 @@ const parseRecord = (value, fallback = null) => {
 
 const requiredCnpj = (value) => {
   const cnpj = digits(value);
-  if (cnpj.length !== 14) {
-    throw Object.assign(new Error('Informe um CNPJ com 14 números.'), { statusCode: 422 });
+  if (![11, 14].includes(cnpj.length)) {
+    throw Object.assign(new Error('Informe um CPF com 11 números ou CNPJ com 14 números.'), { statusCode: 422 });
   }
   return cnpj;
 };
@@ -230,7 +230,7 @@ const createCategory = async (input, command = redisCommand) => {
     'HSETNX', KEYS.categories, category.cnpj, JSON.stringify(category)
   ));
   if (created !== 1) {
-    throw Object.assign(new Error('Este CNPJ já está cadastrado. Edite a empresa existente.'), {
+    throw Object.assign(new Error(`Este ${category.cnpj.length === 11 ? 'CPF' : 'CNPJ'} já está cadastrado. Edite a empresa existente.`), {
       statusCode: 409
     });
   }

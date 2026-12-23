@@ -352,7 +352,7 @@ const handleInvoiceDetail = async (req, res, query) => {
     store.listPending(),
     store.filteredLogs({ invoiceId }),
     getBankSlipRecord(invoiceId),
-    clientCnpj.length === 14 ? store.getCategory(clientCnpj) : Promise.resolve(null),
+    [11, 14].includes(clientCnpj.length) ? store.getCategory(clientCnpj) : Promise.resolve(null),
     store.getInvoiceBlock(invoiceId)
   ]);
   const pending = pendingRecords.find((record) => String(record.invoiceId) === invoiceId) || null;
