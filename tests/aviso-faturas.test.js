@@ -10,10 +10,11 @@ const before = new Date('2026-11-06T02:59:59Z'); // 05/11 em São Paulo
 const after = new Date('2026-11-06T03:00:00Z'); // 06/11 em São Paulo
 const invoice = (name) => ({
   client: { tradeName: name, name: 'Outra razão social', document: '35820448006339' },
+  shipments: [{ cte: '14418' }],
   invoice: { id: '123', dueAt: '2026-11-10', total: 100, payment: { type: 'ted_doc' } }
 });
 const contact = { firstName: 'Ana' };
-const joint = (companyName) => ({ companyName, invoices: [{ id: '123', overdueDays: 2 }],
+const joint = (companyName) => ({ companyName, invoices: [{ id: '123', cteNumbers: ['14418'], overdueDays: 2 }],
   paymentMethod: 'TED/DOC', totalBalance: 100 });
 
 test('aviso respeita o início em 06/11/2026 no horário de São Paulo e os nomes-alvo', () => {

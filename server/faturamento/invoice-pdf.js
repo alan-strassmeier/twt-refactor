@@ -178,6 +178,9 @@ const invoiceTedDocPayment = ({ invoice, normalizedInvoice, client, issuerDocume
 };
 
 const applyCategoryBillingMethod = (data, category) => {
+  if (data && (category?.whiteMartins === true || /white\s*martins/i.test(String(category?.name || '')))) {
+    data = { ...data, billingWhiteMartins: true };
+  }
   const billingMethod = category?.billingMethod;
   if (!Object.values(BILLING_METHODS).includes(billingMethod) || !data?.invoice) return data;
   if (billingMethod === BILLING_METHODS.bankSlip) {

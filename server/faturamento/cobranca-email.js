@@ -121,18 +121,23 @@ const paymentDisplay = (data) => data.invoice?.payment?.type === 'ted_doc'
   ? 'Transferência TED/DOC'
   : 'Boleto bancário';
 
-const billingSubject = (event, data) => event === EVENT_TYPES.overdue
+const { whiteMartinsData, cteReference, usesWhiteMartinsCtes } = require('./billing-cte-reference');
+const billingSubject = (event, data) => whiteMartinsData(data)
+  ? `${event === EVENT_TYPES.overdue ? 'Aviso de vencimento — ' : ''}${cteReference(data)} Vecto: ${formatDate(data.invoice.dueAt)} - TWT LOG`
+  : event === EVENT_TYPES.overdue
   ? 'Aviso de Fatura Vencida - TWT LOG'
   : `Fatura : ${data.invoice.id} Vecto: ${formatDate(data.invoice.dueAt)} - TWT LOG`;
 
 const billingText = (event, data, contact, now = new Date()) => {
   const lines = ['Aviso de Faturamento'];
+  const cte = whiteMartinsData(data) ? cteReference(data) : '';
   if (event === EVENT_TYPES.reminder) lines.push('Perto do vencimento');
   lines.push('', `Prezado(a), ${contact.firstName}`);
   if (event === EVENT_TYPES.overdue) {
-    lines.push(`A fatura ${data.invoice.id} anexada neste e-mail encontra-se vencida.`);
+    lines.push(cte ? `A cobrança referente a ${cte} anexada neste e-mail encontra-se vencida.`
+      : `A fatura ${data.invoice.id} anexada neste e-mail encontra-se vencida.`);
   } else {
-    lines.push('Segue fatura em anexo.');
+    lines.push(cte ? `Segue fatura referente a ${cte} em anexo.` : 'Segue fatura em anexo.');
     lines.push(`Vencimento: ${formatDate(data.invoice.dueAt)}`);
   }
   lines.push(
@@ -147,6 +152,7 @@ const billingText = (event, data, contact, now = new Date()) => {
 const billingHtml = (event, data, contact, now = new Date()) => {
   const overdue = event === EVENT_TYPES.overdue;
   const reminder = event === EVENT_TYPES.reminder;
+  const cte = whiteMartinsData(data) ? cteReference(data) : '';
   return `<!doctype html>
 <html lang="pt-BR">
 <body style="margin:0;padding:24px;background:#f2f6f9;color:#1a3145;font-family:Arial,sans-serif">
@@ -160,8 +166,9 @@ const billingHtml = (event, data, contact, now = new Date()) => {
       <tr><td style="padding:24px 30px 30px">
         <p style="margin:0 0 18px">Prezado(a), ${htmlEscape(contact.firstName)}</p>
         <p style="margin:0 0 20px">${overdue
-          ? `A fatura <strong>${htmlEscape(data.invoice.id)}</strong> anexada neste e-mail encontra-se vencida.`
-          : 'Segue fatura em anexo.'}</p>
+          ? cte ? `A cobrança referente a <strong>${htmlEscape(cte)}</strong> anexada neste e-mail encontra-se vencida.`
+            : `A fatura <strong>${htmlEscape(data.invoice.id)}</strong> anexada neste e-mail encontra-se vencida.`
+          : cte ? `Segue fatura referente a <strong>${htmlEscape(cte)}</strong> em anexo.` : 'Segue fatura em anexo.'}</p>
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse">
           ${overdue ? '' : `<tr><td style="padding:9px 0;color:#66798a">Vencimento</td><td style="padding:9px 0;text-align:right;font-weight:700">${htmlEscape(formatDate(data.invoice.dueAt))}</td></tr>`}
           <tr><td style="padding:9px 0;border-top:1px solid #e6edf2;color:#66798a">Forma de pagamento</td><td style="padding:9px 0;border-top:1px solid #e6edf2;text-align:right;font-weight:700">${htmlEscape(paymentDisplay(data))}</td></tr>
@@ -294,34 +301,48 @@ const sendBillingEmail = async ({
 };
 
 const jointBillingSubject = 'Faturas vencidas';
+const jointUsesCtes = content => usesWhiteMartinsCtes(content.whiteMartins, content.targetCompanyName || content.companyName);
+const jointReference = (invoice, content) => jointUsesCtes(content)
+  ? cteReference(invoice) : `Fatura ${invoice.id}`;
+const jointBillingSubjectFor = content => jointUsesCtes(content)
+  ? `${jointBillingSubject} — ${[...new Set(content.invoices.flatMap(invoice => [cteReference(invoice)]))].join('; ')}`
+  : jointBillingSubject;
 
-const jointBillingText = ({ companyName, targetCompanyName, invoices, paymentMethod, totalBalance }, now = new Date()) => [
-  `Aviso de Faturamento das faturas ${invoices.map(({ id }) => id).join(', ')}`,
+const jointBillingText = (content, now = new Date()) => {
+  const { companyName, targetCompanyName, invoices, paymentMethod, totalBalance } = content;
+  return [
+  jointUsesCtes(content)
+    ? `Aviso de Faturamento referente a ${invoices.map(invoice => jointReference(invoice, content)).join('; ')}`
+    : `Aviso de Faturamento das faturas ${invoices.map(({ id }) => id).join(', ')}`,
   '',
   `Prezado(a) ${companyName}`,
   'Seguem as faturas em anexo:',
-  ...invoices.map(({ id, overdueDays }) => `- Fatura ${id}: vencida há ${overdueDays} ${overdueDays === 1 ? 'dia' : 'dias'}`),
+  ...invoices.map(invoice => `- ${jointReference(invoice, content)}: ${jointUsesCtes(content) ? 'cobrança ' : ''}vencida há ${invoice.overdueDays} ${invoice.overdueDays === 1 ? 'dia' : 'dias'}`),
   '',
   `Forma de pagamento: ${paymentMethod}`,
   `Valor Total: ${formatCurrency(totalBalance)}`,
   ...(freightNoticeApplies(targetCompanyName || companyName, now) ? ['', freightNoticeText] : [])
 ].join('\n');
+};
 
-const jointBillingHtml = ({ companyName, targetCompanyName, invoices, paymentMethod, totalBalance }, now = new Date()) => `<!doctype html>
+const jointBillingHtml = (content, now = new Date()) => {
+  const { companyName, targetCompanyName, invoices, paymentMethod, totalBalance } = content;
+  return `<!doctype html>
 <html lang="pt-BR"><body style="font-family:Arial,sans-serif;color:#1a3145">
-<h1>Aviso de Faturamento das faturas ${htmlEscape(invoices.map(({ id }) => id).join(', '))}</h1>
+<h1>${jointUsesCtes(content) ? `Aviso de Faturamento referente a ${htmlEscape(invoices.map(invoice => jointReference(invoice, content)).join('; '))}` : `Aviso de Faturamento das faturas ${htmlEscape(invoices.map(({ id }) => id).join(', '))}`}</h1>
 <p>Prezado(a) ${htmlEscape(companyName)}</p>
 <p>Seguem as faturas em anexo:</p>
-<ul>${invoices.map(({ id, overdueDays }) => `<li>Fatura ${htmlEscape(id)}: vencida há ${overdueDays} ${overdueDays === 1 ? 'dia' : 'dias'}</li>`).join('')}</ul>
+<ul>${invoices.map(invoice => `<li>${htmlEscape(jointReference(invoice, content))}: ${jointUsesCtes(content) ? 'cobrança ' : ''}vencida há ${invoice.overdueDays} ${invoice.overdueDays === 1 ? 'dia' : 'dias'}</li>`).join('')}</ul>
 <p>Forma de pagamento: ${htmlEscape(paymentMethod)}<br>Valor Total: ${htmlEscape(formatCurrency(totalBalance))}</p>
 ${freightNoticeApplies(targetCompanyName || companyName, now) ? freightNoticeHtml : ''}
 </body></html>`;
+};
 
 const sendJointBillingEmail = async ({
-  recipients, companyName, targetCompanyName, invoices, paymentMethod, totalBalance,
+  recipients, companyName, targetCompanyName, whiteMartins, invoices, paymentMethod, totalBalance,
   attachments, clientReference, transport, config = zohoConfig()
 }) => {
-  const content = { companyName, targetCompanyName, invoices, paymentMethod, totalBalance };
+  const content = { companyName, targetCompanyName, whiteMartins, invoices, paymentMethod, totalBalance };
   const mergedAttachments = await mergeBillingAttachments(attachments,
     `documentos-cobranca-faturas-${invoices[0]?.id}-${invoices.at(-1)?.id}.pdf`);
   if (mergedAttachments[0].content.length > 18 * 1024 * 1024) {
@@ -340,7 +361,7 @@ const sendJointBillingEmail = async ({
     })),
     cc: config.alertEmail || DEFAULT_ALERT_EMAIL,
     headers: { 'X-TM-CLIENT-REF': clientReference },
-    subject: jointBillingSubject,
+    subject: jointBillingSubjectFor(content),
     text: jointBillingText(content),
     html: jointBillingHtml(content),
     attachments: mergedAttachments
@@ -373,6 +394,7 @@ module.exports = {
   billingEmailPreview,
   sendBillingEmail,
   jointBillingSubject,
+  jointBillingSubjectFor,
   jointBillingText,
   jointBillingHtml,
   sendJointBillingEmail,

@@ -15,11 +15,12 @@ const {
 } = require('./cobranca-processor');
 const {
   EVENT_TYPES, zohoConfig, createZohoTransport, billingAttachments,
-  jointBillingSubject, jointBillingText, sendJointBillingEmail, mergeBillingAttachments
+  jointBillingSubjectFor, jointBillingText, sendJointBillingEmail, mergeBillingAttachments
 } = require('./cobranca-email');
 const { deliveryReference } = require('./cobranca-webhook');
 const store = require('./cobranca-store');
 const { savePreparedPackage, loadPreparedPackage } = require('./cobranca-conjunta-cache');
+const { cteNumbersFromData, usesWhiteMartinsCtes } = require('./billing-cte-reference');
 
 const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024;
 const MAX_INVOICES_PER_EMAIL = 10;
@@ -408,13 +409,14 @@ const refreshJointBillingInvoice = async ({ cnpj: cnpjInput, invoiceId: requeste
   } };
 };
 
-const prepareAttachments = async (invoice, category, dependencies, preparedData = null) => {
+const prepareAttachments = async (invoice, category, dependencies, preparedData = null, cteNumbersById = null) => {
   const id = invoiceId(invoice.id);
   const findDoccob = dependencies.findDoccobForInvoice || findDoccobForInvoice;
   const doccob = await findDoccob({ invoiceId: id, clientCnpj: category.cnpj, issuedAt: invoice.issuedAt });
   if (!doccob) throw fail(`DOCCOB da fatura ${id} não localizado. Nenhum e-mail foi enviado.`);
   const fetchPdfData = dependencies.fetchInvoicePdfData || fetchInvoicePdfData;
   const data = applyCategoryBillingMethod(preparedData || await fetchPdfData(id), category);
+  cteNumbersById?.set(id, cteNumbersFromData(data));
   if (digits(data.client?.document) !== digits(category.cnpj) || invoiceId(data.invoice?.id) !== id) {
     throw fail(`Os documentos da fatura ${id} não correspondem à empresa selecionada. Nenhum e-mail foi enviado.`);
   }
@@ -457,7 +459,7 @@ const prepareJointBillingInvoice = async ({ cnpj: cnpjInput, invoiceId: requeste
   try {
     const attachments = await prepareAttachments(invoice, category, dependencies, data);
     const saved = await (dependencies.savePreparedPackage || savePreparedPackage)({
-      cnpj, invoiceId: id, proof, attachments
+      cnpj, invoiceId: id, proof, attachments, cteNumbers: cteNumbersFromData(data)
     }, { secret: previewSecret(dependencies), now: dependencies.now });
     return { id, ...saved };
   } catch (error) {
@@ -559,6 +561,7 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
     recipients
   };
   let attachments = [];
+  const cteNumbersById = new Map();
   if (invoicePackages !== undefined) {
     const packageById = new Map(Array.isArray(invoicePackages)
       ? invoicePackages.map((item) => [invoiceId(item?.id), item?.token]) : []);
@@ -569,9 +572,11 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
     for (let offset = 0; offset < expectedIds.length; offset += 4) {
       const group = await Promise.all(expectedIds.slice(offset, offset + 4).map(async (id) => {
         try {
-          return await (dependencies.loadPreparedPackage || loadPreparedPackage)({
+          const loaded = await (dependencies.loadPreparedPackage || loadPreparedPackage)({
             token: packageById.get(id), cnpj, invoiceId: id, proof: proofById.get(id)
-          }, { secret: previewSecret(dependencies), now: dependencies.now });
+          }, { secret: previewSecret(dependencies), now: dependencies.now, includeMetadata: true });
+          cteNumbersById.set(id, loaded.cteNumbers || []);
+          return Array.isArray(loaded) ? loaded : loaded.attachments;
         } catch (error) {
           throw Object.assign(fail(`Fatura ${id}: ${error.message} Nenhum e-mail foi enviado.`, 409), {
             invoiceId: id, retryable: true, retryStage: 'prepare', cause: error
@@ -590,7 +595,7 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
       try {
         const preparedData = invoiceSnapshots === undefined ? null
           : invoiceDataFromSnapshot(snapshotById.get(id), proofById.get(id), id, cnpj, dependencies);
-        attachments.push(...await prepareAttachments(invoice, initialCategory, dependencies, preparedData));
+        attachments.push(...await prepareAttachments(invoice, initialCategory, dependencies, preparedData, cteNumbersById));
       } catch (error) {
         const upstreamStatus = Number(error?.upstreamStatus || error?.statusCode || 0);
         const reason = upstreamStatus === 429
@@ -610,7 +615,13 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
   const recipientEmails = preview.recipients.map((contact) => contact.email.toLowerCase()).sort();
   const today = saoPauloDate(dependencies.now ? dependencies.now() : new Date());
   const selectedTotalBalance = Math.round(selected.reduce((sum, invoice) => sum + invoice.balance, 0) * 100) / 100;
-  const selectedInvoices = selected.map(({ id, dueAt }) => ({ id, dueAt, overdueDays: overdueDays(dueAt, today) }));
+  const whiteMartins = usesWhiteMartinsCtes(initialCategory.whiteMartins, initialCategory.name);
+  const selectedInvoices = selected.map(({ id, dueAt }) => ({ id, dueAt,
+    ...(whiteMartins ? { cteNumbers: cteNumbersById.get(id) || [] } : {}),
+    overdueDays: overdueDays(dueAt, today) }));
+  const content = { companyName: preview.company.name, targetCompanyName: preview.company.name,
+    whiteMartins, invoices: selectedInvoices, paymentMethod: '', totalBalance: selectedTotalBalance };
+  const subject = jointBillingSubjectFor(content);
   const resending = previouslySentIds.length > 0;
   const batchId = BigInt(`0x${createHash('sha256').update(`${cnpj}|${today}|${expectedIds.join(',')}${resending ? `|${randomUUID()}` : ''}`)
     .digest('hex').slice(0, 16)}`).toString();
@@ -637,9 +648,9 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
     : preview.company.name;
   const emailPreview = {
     fromName: '', fromEmail: '', toName: preview.company.name,
-    toEmail: recipientEmails.join(', '), subject: jointBillingSubject,
+    toEmail: recipientEmails.join(', '), subject,
     text: jointBillingText({ companyName: greetingName, targetCompanyName: preview.company.name,
-      invoices: selectedInvoices,
+      whiteMartins, invoices: selectedInvoices,
       paymentMethod, totalBalance: selectedTotalBalance }),
     priority: 'normal', attachments: [`documentos-cobranca-faturas-${selectedInvoices[0]?.id}-${selectedInvoices.at(-1)?.id}.pdf`]
   };
@@ -690,7 +701,7 @@ const sendJointBilling = async ({ cnpj: cnpjInput, invoiceIds, invoiceProofs,
     try {
       result = await (dependencies.sendJointBillingEmail || sendJointBillingEmail)({
         recipients: preview.recipients, companyName: greetingName,
-        targetCompanyName: preview.company.name,
+        targetCompanyName: preview.company.name, whiteMartins,
         invoiceIds: expectedIds, invoices: selectedInvoices, paymentMethod,
         totalBalance: selectedTotalBalance,
         attachments, clientReference, transport, config

@@ -25,7 +25,7 @@ const requireSecret = (options) => {
   return secret;
 };
 
-const savePreparedPackage = async ({ cnpj, invoiceId, proof, attachments }, options = {}) => {
+const savePreparedPackage = async ({ cnpj, invoiceId, proof, attachments, cteNumbers = [] }, options = {}) => {
   const secret = requireSecret(options);
   if (!Array.isArray(attachments) || !attachments.length || attachments.length > 4
     || attachments.some((item) => !Buffer.isBuffer(item.content) || !item.content.length
@@ -38,7 +38,7 @@ const savePreparedPackage = async ({ cnpj, invoiceId, proof, attachments }, opti
     throw Object.assign(new Error('Os anexos desta fatura ultrapassam 18 MB.'), { statusCode: 413 });
   }
   const encoded = gzipSync(Buffer.from(JSON.stringify({
-    invoiceId, cnpj, proofHash: digest(proof),
+    invoiceId, cnpj, proofHash: digest(proof), cteNumbers,
     attachments: attachments.map(({ filename, contentType, content }) => ({
       filename, contentType, content: content.toString('base64')
     }))
@@ -132,7 +132,7 @@ const loadPreparedPackage = async ({ token, cnpj, invoiceId, proof }, options = 
     || attachments.reduce((sum, item) => sum + item.content.length, 0) !== meta.totalBytes) {
     throw cacheError(`Os anexos preparados da fatura ${invoiceId} são inválidos.`);
   }
-  return attachments;
+  return options.includeMetadata ? { attachments, cteNumbers: packageData.cteNumbers || [] } : attachments;
 };
 
 module.exports = { savePreparedPackage, loadPreparedPackage };

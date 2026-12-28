@@ -86,6 +86,28 @@ const sendJointBilling = async ({ cnpj, invoiceIds }, dependencies) => {
   return sendJointBillingCore({ cnpj, invoiceIds, invoiceProofs }, dependencies);
 };
 
+test('White Martins reaproveita CT-es do pacote preparado sem novas consultas na hora do envio', async () => {
+  const dependencies = mockDependencies({ getCategory: async () => ({ ...category,
+    name: 'SPS White Martins', whiteMartins: true }) });
+  const preview = await previewJointBilling(CNPJ, dependencies);
+  dependencies.fetchInvoicePdfData = async () => { throw new Error('Não deve consultar novamente'); };
+  dependencies.fetchInvoices = async () => { throw new Error('Não deve consultar novamente'); };
+  dependencies.fetchCurrentInvoice = async () => { throw new Error('Não deve consultar novamente'); };
+  dependencies.loadPreparedPackage = async ({ invoiceId }, options) => {
+    assert.equal(options.includeMetadata, true);
+    return { cteNumbers: invoiceId === '101' ? ['14418', '14419'] : ['15000'],
+      attachments: [{ filename: `fatura-${invoiceId}.pdf`, contentType: 'application/pdf', content: Buffer.from('PDF') }] };
+  };
+  await sendJointBillingCore({ cnpj: CNPJ, invoiceIds: ['101'],
+    invoiceProofs: [{ id: '101', proof: preview.invoices.find(item => item.id === '101').proof }],
+    invoicePackages: [{ id: '101', token: 'cached-test-package' }] }, dependencies);
+  assert.equal(dependencies.sent.length, 1);
+  assert.deepEqual(dependencies.sent[0].invoices[0].cteNumbers, ['14418', '14419']);
+  assert.match(dependencies.logs[0].emailPreview.subject, /CT-es 14418, 14419/);
+  assert.match(dependencies.logs[0].emailPreview.text, /CT-es 14418, 14419/);
+  assert.doesNotMatch(dependencies.logs[0].emailPreview.text, /15000|Fatura 101/);
+});
+
 test('lista inicial não consulta faturas individuais e mantém cada uma pendente para conferência separada', async () => {
   const dependencies = mockDependencies({ fetchCurrentInvoice: async () => {
     throw new Error('A lista inicial não deve consultar faturas individuais');
