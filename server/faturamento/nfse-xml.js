@@ -1,4 +1,5 @@
 const { SignedXml } = require('xml-crypto');
+const { isValidPostalCode } = require('./postal-code');
 
 const NFSE_NAMESPACE = 'http://www.sped.fazenda.gov.br/nfse';
 const XMLDSIG_NAMESPACE = 'http://www.w3.org/2000/09/xmldsig#';
@@ -83,7 +84,7 @@ const dateTimeInZone = (date = new Date(), timeZone = 'America/Sao_Paulo') => {
 const addressXml = (client) => {
   const municipalityCode = digits(client.municipalityCode);
   const zipCode = digits(client.zipCode);
-  if (municipalityCode.length !== 7 || zipCode.length !== 8) {
+  if (municipalityCode.length !== 7 || !isValidPostalCode(zipCode)) {
     throw Object.assign(new Error('Município IBGE e CEP do tomador são obrigatórios.'), {
       statusCode: 422
     });

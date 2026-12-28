@@ -754,6 +754,19 @@ Quando o retorno de faturas contém apenas `cnpj_cliente`, o servidor consulta
 `GET /cadastro/empresas?cnpj=...` e usa o campo `fantasia` para preencher o
 nome do cliente. Os CNPJs são deduplicados e os nomes usam cache temporário.
 
+Na montagem do PDF da fatura, do pagador do boleto e do tomador da NFS-e,
+havendo ID de cliente vinculado à fatura, a consulta usa
+`GET /cadastro/empresas?id=...` e exige correspondência de **ID e CPF/CNPJ**.
+Isso evita selecionar outro cadastro do mesmo documento com endereço antigo.
+Sem ID, permanece a consulta por CPF/CNPJ, aceitando somente um cadastro
+inequívoco. Falha ou divergência na busca por ID não libera fallback para outro
+cadastro; não há alteração cadastral nem consulta automática a um serviço de CEP.
+
+NFS-e e boleto rejeitam CEP zerado (`00000000`), além de CEP incompleto, antes
+da transmissão. O construtor da DPS também valida essa regra. O PDF não imprime
+o CEP zerado como se fosse um endereço válido. Essas verificações são estruturais
+e não comprovam que um CEP existente pertence ao município informado.
+
 Nas consultas por CNPJ sem número de fatura, o servidor percorre todas as
 páginas retornadas pela Brudam, mantém apenas o CNPJ solicitado e ordena o
 resultado completo pela emissão mais recente. A consulta consolidada usa cache

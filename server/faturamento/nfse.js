@@ -8,6 +8,7 @@ const { buildDpsXml, signDpsXml, dateTimeInZone } = require('./nfse-xml');
 const { safeDpsIssuedAt } = require('./nfse-issued-at');
 const { postDps, getDps, getSefinClock } = require('./nfse-client');
 const { cleanTiming } = require('./nfse-timing');
+const { isValidPostalCode } = require('./postal-code');
 const store = require('./nfse-store');
 const storage = require('./nfse-storage');
 
@@ -56,6 +57,9 @@ const clientFromCompany = (company, fallback = {}) => {
   };
   if (![11, 14].includes(client.document.length)) throw validationError('CPF ou CNPJ do tomador não está completo.');
   if (!client.name) throw validationError('Razão social do tomador não está preenchida.');
+  if (!isValidPostalCode(client.zipCode)) {
+    throw validationError('O CEP do tomador retornado pela Brudam é inválido ou zerado. Confira o endereço do cadastro vinculado à fatura.');
+  }
   if (client.municipalityCode.length !== 7 || client.zipCode.length !== 8 ||
       !client.street || !client.number || !client.district) {
     throw validationError(
@@ -102,7 +106,7 @@ const resolveInvoiceNfseData = async (invoiceId, dependencies = {}) => {
   const amount = Number(normalized.total ?? doccob?.invoice?.total);
   if (!Number.isFinite(amount) || amount <= 0) throw validationError('A fatura não possui valor total válido.');
   if (![11, 14].includes(clientDocument.length)) throw validationError('CPF ou CNPJ do tomador não está completo.');
-  const company = await getCompany(clientDocument);
+  const company = await getCompany(clientDocument, { clientId: normalized.clientId });
   if (!company) throw validationError('Cadastro do tomador não encontrado na Brudam.');
   const client = clientFromCompany(company, {
     document: clientDocument,

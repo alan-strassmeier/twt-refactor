@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { normalizeInvoice } = require('./brudam');
+const { isValidPostalCode } = require('./postal-code');
 const {
   requestExactInvoice,
   fetchCompany
@@ -89,7 +90,8 @@ const payerFromCompany = (company, fallback = {}) => {
 
   if (![11, 14].includes(taxId.length)) throw validationError('CPF/CNPJ do pagador não está completo.');
   if (!name) throw validationError('Razão social do pagador não está preenchida.');
-  if (!street || !number || !city || !/^[A-Z]{2}$/.test(state) || zipCode.length !== 8) {
+  if (!street || !number || !city || !/^[A-Z]{2}$/.test(state) ||
+      !isValidPostalCode(zipCode)) {
     throw validationError(
       'O cadastro do pagador precisa ter logradouro, número, cidade, UF e CEP válidos para gerar boleto.'
     );
@@ -171,7 +173,7 @@ const resolveInvoiceBillingData = async (invoiceId, dependencies = {}, options =
   }
   if (![11, 14].includes(clientCnpj.length)) throw validationError('CPF ou CNPJ do cliente não está completo.');
 
-  const company = await getCompany(clientCnpj);
+  const company = await getCompany(clientCnpj, { clientId: normalized.clientId });
   if (!company) throw validationError('Cadastro do pagador não encontrado na Brudam.');
   const companyDocument = digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento']));
   if (companyDocument && companyDocument !== clientCnpj) {

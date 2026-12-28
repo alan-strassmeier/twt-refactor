@@ -4,6 +4,8 @@ const PDFDocument = require('pdfkit');
 const bwipjs = require('bwip-js');
 const {
   authenticatedGet,
+  companyRecordsFromPayload,
+  companyLookupPath,
   invoiceListFromPayload,
   normalizeInvoice
 } = require('./brudam');
@@ -80,6 +82,7 @@ const formatCnpj = (value) => {
 
 const formatCep = (value) => {
   const normalized = digits(value);
+  if (normalized === '00000000') return '';
   return normalized.length === 8
     ? normalized.replace(/^(\d{5})(\d{3})$/, '$1-$2')
     : safeText(value);
@@ -119,11 +122,15 @@ const exactInvoiceRecord = (invoices, invoiceId) => invoices.find((invoice) => {
   return String(publicId ?? invoice?.id ?? '') === String(invoiceId);
 });
 
-const companyFromPayload = (payload, cnpj) => {
+const companyFromPayload = (payload, cnpj, clientId = null) => {
   const expected = digits(cnpj);
-  if (!payload || Number(payload.status) !== 1 || !Array.isArray(payload.data)) return null;
-  return payload.data.find((company) =>
-    digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento'])) === expected) || null;
+  if (![11, 14].includes(expected.length)) return null;
+  const hasId = clientId !== null && clientId !== undefined && clientId !== '';
+  const matches = companyRecordsFromPayload(payload).filter((company) =>
+    digits(firstValue(company, ['cnpj', 'cpf', 'cpf_cnpj', 'documento'])) === expected &&
+    (!hasId || String(firstValue(company, ['id', 'id_cliente', 'codigo'])) === String(clientId)));
+  // Não usar o primeiro cadastro quando a origem devolve mais de um vínculo.
+  return matches.length === 1 ? matches[0] : null;
 };
 
 const normalizedCompany = (company, fallback = {}) => {
@@ -413,13 +420,29 @@ const resolveDoccobTransportDetail = async (transport, get = authenticatedGet) =
   return matches.size === 1 ? matches.values().next().value : null;
 };
 
-const fetchCompany = async (cnpj) => {
+const fetchCompany = async (cnpj, { clientId = null, get = authenticatedGet } = {}) => {
   const normalized = digits(cnpj);
   if (![11, 14].includes(normalized.length)) return null;
-  const result = await authenticatedGet(
-    `/cadastro/empresas?${new URLSearchParams({ cnpj: normalized })}`
-  );
-  return result.response.ok ? companyFromPayload(result.payload, normalized) : null;
+  const hasId = clientId !== null && clientId !== undefined && clientId !== '';
+  const path = companyLookupPath(hasId ? { id: clientId } : { cnpj: normalized });
+  if (!path) throw Object.assign(new Error('ID do cadastro vinculado à fatura inválido.'), {
+    statusCode: 422
+  });
+  const result = await get(path);
+  if (!result.response.ok) {
+    throw Object.assign(new Error('Não foi possível consultar o cadastro do cliente na Brudam.'), {
+      statusCode: result.response.status === 429 ? 429 : 503,
+      upstreamStatus: result.response.status,
+      expose: true
+    });
+  }
+  const company = companyFromPayload(result.payload, normalized, hasId ? clientId : null);
+  if (hasId && !company) {
+    throw Object.assign(new Error(
+      'A Brudam não retornou um cadastro único com o ID e CPF/CNPJ vinculados à fatura.'
+    ), { statusCode: 422 });
+  }
+  return company;
 };
 
 const mapWithConcurrency = async (items, concurrency, mapper) => {
@@ -587,8 +610,9 @@ const fetchInvoicePdfData = async (invoiceId, options = {}) => {
   const clientDocument = digits(normalizedInvoice.clientDocument);
   let clientRecord = null;
   try {
-    clientRecord = await fetchCompany(clientDocument);
-  } catch {
+    clientRecord = await fetchCompany(clientDocument, { clientId: normalizedInvoice.clientId });
+  } catch (error) {
+    if (error.statusCode === 422) throw error;
     // O PDF ainda pode ser gerado com os dados resumidos da fatura.
   }
   const client = normalizedCompany(clientRecord, {
