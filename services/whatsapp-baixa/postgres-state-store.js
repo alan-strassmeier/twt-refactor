@@ -1,6 +1,22 @@
 'use strict';
 
 const { getPool } = require('./database');
+const timeoutStore = require('./conversation-timeout-store');
+const { isDryRun } = require('../../server/whatsapp/runtime');
+const monitorEnabled = () => !isDryRun() &&
+  String(process.env.WHATSAPP_SEND_REPLIES || 'true').toLowerCase() === 'true';
+
+const transaction = async (action) => {
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await action(client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+};
 
 const DELIVERY_ATTEMPT_TTL_SECONDS = 15 * 60;
 const MESSAGE_PROCESSING_TTL_SECONDS = 15 * 60;
@@ -76,8 +92,18 @@ const saveLocation = (phone, location) =>
 
 const takeLocation = (phone) => take(locationKey(phone));
 
-const saveConversationState = (phone, state) =>
-  put(stateKey(phone), state, DELIVERY_ATTEMPT_TTL_SECONDS);
+const saveConversationState = (phone, state, details) => transaction(async client => {
+  await putWithClient(client, stateKey(phone), state, DELIVERY_ATTEMPT_TTL_SECONDS);
+  if (monitorEnabled()) await timeoutStore.saveAttempt(client, phone, state, details);
+});
+
+const touchConversationAttempt = async (phone, driverName) => {
+  if (monitorEnabled()) await timeoutStore.touchAttempt(phone, driverName);
+  await getPool().query(`UPDATE whatsapp_baixa.state_kv
+    SET expires_at = now() + interval '15 minutes'
+    WHERE key = ANY($1::text[]) AND expires_at > now()`,
+  [[pendingKey(phone), stateKey(phone), deliveryTimestampKey(phone), locationKey(phone)]]);
+};
 
 const getConversationState = (phone) => get(stateKey(phone));
 const clearConversationState = (phone) => remove(stateKey(phone));
@@ -88,20 +114,22 @@ const saveDeliveryTimestamp = (phone, timestamp) =>
 const getDeliveryTimestamp = (phone) => get(deliveryTimestampKey(phone));
 const clearDeliveryTimestamp = (phone) => remove(deliveryTimestampKey(phone));
 
-const savePendingDelivery = (phone, delivery) =>
-  put(pendingKey(phone), delivery, DELIVERY_ATTEMPT_TTL_SECONDS);
+const savePendingDelivery = (phone, delivery) => transaction(async client => {
+  await putWithClient(client, pendingKey(phone), delivery, DELIVERY_ATTEMPT_TTL_SECONDS);
+  await client.query(`UPDATE whatsapp_baixa.conversation_attempts SET minuta = $2
+    WHERE phone = $1 AND closed_at IS NULL`, [phone, delivery.resolved?.minuta || null]);
+});
 
 const getPendingDelivery = (phone) => get(pendingKey(phone));
 
 const clearPendingDelivery = (phone) =>
   remove(pendingKey(phone), stateKey(phone));
 
-const clearDeliveryAttempt = (phone) => remove(
-  pendingKey(phone),
-  stateKey(phone),
-  deliveryTimestampKey(phone),
-  locationKey(phone)
-);
+const clearDeliveryAttempt = (phone) => transaction(async client => {
+  await client.query('DELETE FROM whatsapp_baixa.state_kv WHERE key = ANY($1::text[])',
+    [[pendingKey(phone), stateKey(phone), deliveryTimestampKey(phone), locationKey(phone)]]);
+  await timeoutStore.finishAttempt(client, phone);
+});
 
 const hasDeliveredMinuta = async (minuta) =>
   Boolean(await get(deliveredMinutaKey(minuta)));
@@ -119,6 +147,7 @@ const completePendingDelivery = async (phone, imageMessageId, textMessageId) => 
     );
     await putWithClient(client, messageKey(imageMessageId), 'done', MESSAGE_DONE_TTL_SECONDS);
     await putWithClient(client, messageKey(textMessageId), 'done', MESSAGE_DONE_TTL_SECONDS);
+    await timeoutStore.finishAttempt(client, phone);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -138,6 +167,7 @@ module.exports = {
   savePendingDelivery,
   getPendingDelivery,
   saveConversationState,
+  touchConversationAttempt,
   getConversationState,
   clearConversationState,
   saveDeliveryTimestamp,

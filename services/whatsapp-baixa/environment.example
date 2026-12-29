@@ -31,6 +31,13 @@ WHATSAPP_WORKER_POLL_MS=1000
 WHATSAPP_WORKER_MAX_ATTEMPTS=8
 WHATSAPP_WORKER_LEASE_SECONDS=1200
 
+# Timeout de conversa: 15 minutos de inatividade; verificação a cada 30 segundos.
+WHATSAPP_TIMEOUT_ALERT_PHONE=5551993162358
+# Template aprovado para alertas fora da janela de atendimento da Meta.
+# Corpo com 5 parâmetros: nome, telefone, início, timeout, etapa pendente.
+WHATSAPP_TIMEOUT_ALERT_TEMPLATE=
+WHATSAPP_TIMEOUT_ALERT_TEMPLATE_LANGUAGE=pt_BR
+
 # Meta WhatsApp Cloud API.
 WHATSAPP_ACCESS_TOKEN=SUBSTITUA
 WHATSAPP_PHONE_NUMBER_ID=SUBSTITUA

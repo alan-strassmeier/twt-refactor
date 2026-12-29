@@ -248,8 +248,24 @@ const receiverInstructions = (cte) => [
   'Todos os três campos são obrigatórios.'
 ].join('\n');
 
+const saveConversationState = (message, state) => store.saveConversationState(
+  message.senderPhone, state, { driverName: message.driverName,
+    startedAt: Number.isFinite(message.timestamp)
+      ? new Date(message.timestamp * 1000).toISOString() : null });
+
+const claimIncomingMessage = async (message) => {
+  if (!await store.claimMessage(message.messageId)) return false;
+  try {
+    await store.touchConversationAttempt?.(message.senderPhone, message.driverName);
+    return true;
+  } catch (error) {
+    await store.releaseMessage(message.messageId).catch(() => {});
+    throw error;
+  }
+};
+
 const sendMenu = async (message) => {
-  await store.saveConversationState(message.senderPhone, 'menu');
+  await saveConversationState(message, 'menu');
   await sendButtons(
     message.senderPhone,
     greetingMessage(message.driverName, message.timestamp),
@@ -271,7 +287,7 @@ const sendDeliveryTimeQuestion = async (to) => sendButtons(
 
 const startDeliveryTimeQuestion = async (message) => {
   await store.clearDeliveryAttempt(message.senderPhone);
-  await store.saveConversationState(message.senderPhone, AWAITING_DELIVERY_CONFIRMATION);
+  await saveConversationState(message, AWAITING_DELIVERY_CONFIRMATION);
   await sendDeliveryTimeQuestion(message.senderPhone);
 };
 
@@ -305,13 +321,13 @@ const sendDeliveryTimeFlow = (to, messageId, nowEpochSeconds = Math.floor(Date.n
 
 const continueWithCurrentTime = async (message) => {
   await store.clearDeliveryTimestamp(message.senderPhone);
-  await store.saveConversationState(message.senderPhone, AWAITING_PHOTO);
+  await saveConversationState(message, AWAITING_PHOTO);
   await sendExample(message.senderPhone);
 };
 
 const requestPastDeliveryTime = async (message) => {
   await store.clearDeliveryTimestamp(message.senderPhone);
-  await store.saveConversationState(message.senderPhone, AWAITING_DELIVERY_TIME);
+  await saveConversationState(message, AWAITING_DELIVERY_TIME);
   await sendDeliveryTimeFlow(message.senderPhone, message.messageId);
 };
 
@@ -324,7 +340,7 @@ const safeReply = async (to, text) => {
 };
 
 const processAction = async (action) => {
-  if (!await store.claimMessage(action.messageId)) return;
+  if (!await claimIncomingMessage(action)) return;
   try {
     const state = await store.getConversationState(action.senderPhone);
     if (action.actionId === START_DELIVERY) {
@@ -351,7 +367,7 @@ const processAction = async (action) => {
 };
 
 const processImage = async (image) => {
-  if (!await store.claimMessage(image.messageId)) return;
+  if (!await claimIncomingMessage(image)) return;
   try {
     const existing = await store.getPendingDelivery(image.senderPhone);
     if (existing) {
@@ -429,13 +445,13 @@ const processImage = async (image) => {
       location,
       deliveryTimestamp: deliveryTimestamp || null
     });
-    await store.saveConversationState(image.senderPhone, AWAITING_RECEIVER);
+    await saveConversationState(image, AWAITING_RECEIVER);
     await sendReceiverFlow(image.senderPhone, barcode.text, image.messageId);
     await store.clearDeliveryTimestamp(image.senderPhone);
   } catch (error) {
     console.error('[whatsapp:proof]', { messageId: image.messageId, error });
     await store.clearPendingDelivery(image.senderPhone).catch(() => {});
-    await store.saveConversationState(image.senderPhone, AWAITING_PHOTO).catch(() => {});
+    await saveConversationState(image, AWAITING_PHOTO).catch(() => {});
     await store.releaseMessage(image.messageId).catch(() => {});
     await safeReply(image.senderPhone, processingFailureMessage(
       error,
@@ -458,6 +474,7 @@ const processReceiverText = async (text, pending) => {
     const archivedMedia = await imageStore.loadProofImage(pending.imageMessageId);
     const media = archivedMedia || await downloadMedia(pending.mediaId);
     const latestLocation = await store.takeLocation(text.senderPhone);
+    await saveConversationState(text, 'awaiting_registration');
     const occurrence = await createDeliveryOccurrence({
       minuta: pending.resolved.minuta,
       clientDocument: pending.resolved.clientDocument || pending.resolved.clientCnpj,
@@ -498,7 +515,7 @@ const processReceiverText = async (text, pending) => {
 const processReceiverFlowReply = async (reply) => {
   const pending = await store.getPendingDelivery(reply.senderPhone);
   if (!pending) {
-    if (!await store.claimMessage(reply.messageId)) return;
+    if (!await claimIncomingMessage(reply)) return;
     await store.markMessageDone(reply.messageId);
     await safeReply(reply.senderPhone,
       'Esta tentativa de baixa expirou ou foi cancelada. Inicie uma nova baixa para continuar.');
@@ -506,7 +523,7 @@ const processReceiverFlowReply = async (reply) => {
     return;
   }
 
-  if (!await store.claimMessage(reply.messageId)) return;
+  if (!await claimIncomingMessage(reply)) return;
   const parsed = parseReceiverFlowReply(reply.responseJson);
   if (!parsed) {
     await store.markMessageDone(reply.messageId);
@@ -534,7 +551,7 @@ const processReceiverFlowReply = async (reply) => {
 };
 
 const processDeliveryTimeFlowReply = async (reply) => {
-  if (!await store.claimMessage(reply.messageId)) return;
+  if (!await claimIncomingMessage(reply)) return;
   try {
     const state = await store.getConversationState(reply.senderPhone);
     const parsed = parseDeliveryTimeFlowReply(reply.responseJson);
@@ -559,7 +576,7 @@ const processDeliveryTimeFlowReply = async (reply) => {
       return;
     }
     await store.saveDeliveryTimestamp(reply.senderPhone, parsed.deliveryTimestamp);
-    await store.saveConversationState(reply.senderPhone, AWAITING_PHOTO);
+    await saveConversationState(reply, AWAITING_PHOTO);
     await store.markMessageDone(reply.messageId);
     await sendExample(reply.senderPhone);
   } catch (error) {
@@ -591,9 +608,11 @@ const cancelDeliveryAttempt = async (message) => {
 
 const processText = async (text) => {
   if (isCancelCommand(text.body)) {
-    if (!await store.claimMessage(text.messageId)) return;
+    if (!await claimIncomingMessage(text)) return;
     try {
       await cancelDeliveryAttempt(text);
+      // O menu exibido após cancelar não inicia outra tentativa abandonada.
+      await store.clearDeliveryAttempt(text.senderPhone);
       await store.markMessageDone(text.messageId);
     } catch (error) {
       console.error('[whatsapp:cancel]', { messageId: text.messageId, error });
@@ -604,7 +623,7 @@ const processText = async (text) => {
 
   const pending = await store.getPendingDelivery(text.senderPhone);
   if (pending) {
-    if (!await store.claimMessage(text.messageId)) return;
+    if (!await claimIncomingMessage(text)) return;
     try {
       await sendReceiverFlow(text.senderPhone, pending.barcode.text, pending.imageMessageId);
       await store.markMessageDone(text.messageId);
@@ -619,7 +638,7 @@ const processText = async (text) => {
     return;
   }
 
-  if (!await store.claimMessage(text.messageId)) return;
+  if (!await claimIncomingMessage(text)) return;
   try {
     const choice = normalizedChoice(text.body);
     const state = await store.getConversationState(text.senderPhone);

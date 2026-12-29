@@ -101,6 +101,42 @@ Depois do modo de simulação e da allowlist passarem nos testes:
 Não execute `docker compose down`, não apague volumes e não mostre o conteúdo do
 arquivo de segredos.
 
+## Avisos de conversa expirada
+
+No serviço próprio, cada conversa iniciada guarda nome do perfil, telefone e
+etapa pendente. Após 15 minutos sem nova atividade válida, o worker verifica a
+expiração (a cada 30 segundos, sujeito ao tempo de processamento da fila).
+Ele cria dois avisos persistentes: para o usuário, informando o que faltou e que
+pode enviar nova mensagem para tentar novamente; e para
+`WHATSAPP_TIMEOUT_ALERT_PHONE` (padrão `5551993162358`), com nome, telefone,
+horários de início/timeout e etapa pendente. Concluir a baixa, detectar baixa
+anterior, cancelar ou escolher atendimento humano fecha a tentativa sem alerta.
+O menu após cancelamento não cria novo timeout sozinho. Mensagem duplicada
+não renova o prazo. A manutenção não executa baixas nem consulta a Brudam.
+
+Aplique a migração `003_conversation_timeouts.sql` pelo migrador antes de subir
+a nova imagem. O healthcheck passa a exigir as tabelas de acompanhamento.
+Não basta publicar na Vercel: o monitor roda no container `whatsapp-baixa`, com
+PostgreSQL. O adaptador Redis/Vercel mantém o fluxo anterior, sem monitor.
+
+Na ativação inicial, deixe `WHATSAPP_TIMEOUT_ALERT_TEMPLATE` vazio. O alerta
+interno usa texto livre e depende de o destinatário ter enviado mensagem ao
+número do bot nas últimas 24 horas. Uma mensagem enviada pelo próprio bot não
+renova essa janela. O destinatário padrão é `5551993162358`.
+
+Para não depender da janela, configure um template aprovado pela Meta em
+`WHATSAPP_TIMEOUT_ALERT_TEMPLATE` e o idioma em
+`WHATSAPP_TIMEOUT_ALERT_TEMPLATE_LANGUAGE` (padrão `pt_BR`). O corpo precisa
+ter cinco parâmetros de texto, nesta ordem: nome, telefone, início da conversa,
+horário do timeout e etapa pendente. Sem template, o envio usa mensagem de texto,
+cuja aceitação depende da janela de atendimento e das regras da Meta.
+
+Cada destinatário tem controle independente: envio aceito não é repetido se o
+outro falhar. Rejeições transitórias explícitas (429/5xx) têm até oito tentativas.
+Resultado de transporte incerto fica para conferência, sem reenvio automático.
+O modo `WHATSAPP_DRY_RUN=true` ou respostas desabilitadas não dispara avisos.
+Dados de tentativas fechadas e avisos finalizados são mantidos por 30 dias.
+
 ## Rollback
 
 O rollback da aplicação não exige apagar tabelas ou imagens:

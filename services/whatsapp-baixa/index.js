@@ -9,12 +9,16 @@ const { createWebhookServer } = require('./http-server');
 const start = async () => {
   const config = loadConfig();
   const { processWebhook } = require('../../server/whatsapp/processor');
+  const { createTimeoutMonitor } = require('../../server/whatsapp/conversation-timeout');
+  const { sendText, sendTemplate } = require('../../server/whatsapp/meta');
+  const timeoutStore = require('./conversation-timeout-store');
   const worker = createWorker({
     queue,
     processWebhook,
     pollMilliseconds: config.pollMilliseconds,
     maxAttempts: config.maxAttempts,
-    leaseSeconds: config.workerLeaseSeconds
+    leaseSeconds: config.workerLeaseSeconds,
+    processTimeouts: createTimeoutMonitor({ store: timeoutStore, sendText, sendTemplate })
   });
   const server = createWebhookServer({
     enqueueWebhook: queue.enqueueWebhook,

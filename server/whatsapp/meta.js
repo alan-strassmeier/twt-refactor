@@ -31,7 +31,7 @@ const downloadMedia = async (mediaId) => {
 };
 
 const sendMessage = async (to, message) => {
-  if (String(process.env.WHATSAPP_SEND_REPLIES || 'true').toLowerCase() !== 'true') return;
+  if (String(process.env.WHATSAPP_SEND_REPLIES || 'true').toLowerCase() !== 'true') return { skipped: true };
   if (isDryRun()) {
     console.log('[whatsapp:dry-run:meta]', {
       to: redactedPhone(to),
@@ -50,8 +50,16 @@ const sendMessage = async (to, message) => {
     body: JSON.stringify({ messaging_product: 'whatsapp', to, ...message }),
     signal: AbortSignal.timeout(15000)
   });
-  if (!response.ok) throw new Error(`Falha ao responder no WhatsApp (${response.status}): ${await response.text()}`);
+  if (!response.ok) throw Object.assign(
+    new Error(`Falha ao responder no WhatsApp (${response.status}): ${await response.text()}`),
+    { statusCode: response.status, deliveryAccepted: false });
+  return { accepted: true };
 };
+
+const sendTemplate = (to, { name, language = 'pt_BR', parameters }) => sendMessage(to, {
+  type: 'template', template: { name, language: { code: language },
+    components: [{ type: 'body', parameters: parameters.map(text => ({ type: 'text', text: String(text) })) }] }
+});
 
 const sendText = (to, body) =>
   sendMessage(to, { type: 'text', text: { body } });
@@ -97,4 +105,4 @@ const sendFlow = (to, { flowId, flowToken, screen, body, cta, data }) => sendMes
   }
 });
 
-module.exports = { downloadMedia, sendText, sendButtons, sendImage, sendFlow };
+module.exports = { downloadMedia, sendText, sendButtons, sendImage, sendFlow, sendTemplate };

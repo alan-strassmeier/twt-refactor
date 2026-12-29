@@ -49,6 +49,14 @@ const loadConfig = () => {
     throw new Error('O serviço próprio exige WHATSAPP_IMAGE_STORE=filesystem.');
   }
   required('WHATSAPP_IMAGE_STORAGE_PATH');
+  const timeoutAlertPhone = String(process.env.WHATSAPP_TIMEOUT_ALERT_PHONE || '5551993162358').replace(/\D/g, '');
+  if (!/^\d{10,15}$/.test(timeoutAlertPhone)) {
+    throw new Error('WHATSAPP_TIMEOUT_ALERT_PHONE deve conter um telefone válido com DDI.');
+  }
+  const timeoutTemplate = String(process.env.WHATSAPP_TIMEOUT_ALERT_TEMPLATE || '');
+  if (timeoutTemplate && !/^[a-z0-9_]+$/.test(timeoutTemplate)) {
+    throw new Error('WHATSAPP_TIMEOUT_ALERT_TEMPLATE deve usar o nome técnico do template aprovado.');
+  }
   const imageRetentionDays = integer('WHATSAPP_IMAGE_RETENTION_DAYS', 30, {
     min: 30,
     max: 30

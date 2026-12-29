@@ -10,7 +10,9 @@ const createWorker = ({
   processWebhook,
   pollMilliseconds = 1000,
   maxAttempts = 8,
-  leaseSeconds = 1200
+  leaseSeconds = 1200,
+  processTimeouts = null,
+  now = Date.now
 }) => {
   if (leaseSeconds < 900) {
     throw new Error('O lease do worker não pode ser menor que os 900 segundos da deduplicação.');
@@ -18,10 +20,22 @@ const createWorker = ({
   let stopping = false;
   let loopPromise;
   let nextMaintenanceAt = 0;
+  let nextTimeoutCheckAt = 0;
+
+  const checkTimeouts = async () => {
+    if (!processTimeouts || now() < nextTimeoutCheckAt) return;
+    nextTimeoutCheckAt = now() + 30000;
+    try { await processTimeouts(); } catch (error) {
+      console.error('[whatsapp:timeouts]', { message: error.message });
+    }
+  };
 
   const runOnce = async () => {
     const item = await queue.claimNext(leaseSeconds);
-    if (!item) return false;
+    if (!item) {
+      await checkTimeouts();
+      return false;
+    }
     try {
       await processWebhook(item.payload);
       await queue.markDone(item.id);
@@ -37,6 +51,7 @@ const createWorker = ({
         message: error.message
       });
     }
+    await checkTimeouts();
     return true;
   };
 

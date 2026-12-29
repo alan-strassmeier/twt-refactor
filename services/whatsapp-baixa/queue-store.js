@@ -67,15 +67,26 @@ const isReady = async () => {
       `SELECT
          to_regclass('whatsapp_baixa.webhook_inbox') AS inbox,
          to_regclass('whatsapp_baixa.state_kv') AS state,
-         to_regclass('whatsapp_baixa.proof_images') AS images`
+         to_regclass('whatsapp_baixa.proof_images') AS images,
+         to_regclass('whatsapp_baixa.conversation_attempts') AS conversations,
+         to_regclass('whatsapp_baixa.timeout_notifications') AS notifications`
     );
-    return Boolean(result.rows[0]?.inbox && result.rows[0]?.state && result.rows[0]?.images);
+    return Boolean(result.rows[0]?.inbox && result.rows[0]?.state && result.rows[0]?.images &&
+      result.rows[0]?.conversations && result.rows[0]?.notifications);
   } catch {
     return false;
   }
 };
 
 const cleanupExpired = async () => {
+  // Um envio interrompido pode ter sido aceito pela Meta. Não reenviar às cegas.
+  await getPool().query(`UPDATE whatsapp_baixa.timeout_notifications
+    SET status = 'uncertain', updated_at = now(), last_error = 'Envio interrompido; conferir antes de repetir.'
+    WHERE status = 'sending' AND updated_at < now() - interval '5 minutes'`);
+  await getPool().query(`DELETE FROM whatsapp_baixa.timeout_notifications
+    WHERE status IN ('sent', 'failed', 'uncertain') AND updated_at < now() - interval '30 days'`);
+  await getPool().query(`DELETE FROM whatsapp_baixa.conversation_attempts
+    WHERE closed_at < now() - interval '30 days'`);
   const state = await getPool().query(`
     DELETE FROM whatsapp_baixa.state_kv
     WHERE expires_at <= now()
