@@ -41,3 +41,10 @@ test('lockfile preserva os binários Linux usados pelo leitor de imagens', () =>
   assert.ok(lockfile.packages['node_modules/@img/sharp-linux-x64']);
   assert.ok(lockfile.packages['node_modules/@img/sharp-libvips-linux-x64']);
 });
+
+test('imagem permite leitura do código pelo usuário node mesmo com umask restrita no host', () => {
+  const dockerfile = read('services/whatsapp-baixa/Dockerfile');
+  assert.match(dockerfile, /COPY --chown=node:node server \.\/server/);
+  assert.match(dockerfile, /COPY --chown=node:node services\/whatsapp-baixa/);
+  assert.match(dockerfile, /^USER node$/m);
+});

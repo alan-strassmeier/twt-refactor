@@ -6,8 +6,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server ./server
-COPY services/whatsapp-baixa ./services/whatsapp-baixa
+COPY --chown=node:node server ./server
+COPY --chown=node:node services/whatsapp-baixa ./services/whatsapp-baixa
 
 USER node
 EXPOSE 3000
