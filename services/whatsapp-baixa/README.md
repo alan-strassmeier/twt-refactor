@@ -101,6 +101,15 @@ Depois do modo de simulação e da allowlist passarem nos testes:
 Não execute `docker compose down`, não apague volumes e não mostre o conteúdo do
 arquivo de segredos.
 
+## Segurança dos comprovantes
+
+O leitor usa `sharp >= 0.35.6` e bloqueia a operação nativa
+`VipsForeignLoadSvg`. Antes de arquivar ou decodificar, aceita somente assinaturas
+binárias de JPEG, PNG ou WebP; o nome e o MIME informados não liberam um arquivo
+SVG. Os testes cobrem as fotos de exemplo, códigos girados e formatos raster,
+além da recusa de SVG/XML e SVG comprimido. Não use mensagens reais como teste
+de implantação: execute apenas o leitor local, sem chamar o processador da baixa.
+
 ## Avisos de conversa expirada
 
 No serviço próprio, cada conversa iniciada guarda nome do perfil, telefone e

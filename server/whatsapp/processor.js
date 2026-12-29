@@ -1,4 +1,4 @@
-const { readBarcode } = require('./barcode');
+const { readBarcode, validateProofImage } = require('./barcode');
 const {
   resolveMinutaAndClient,
   createDeliveryOccurrence,
@@ -41,7 +41,8 @@ const humanContactUrl = () =>
   `https://wa.me/555193162358?text=${encodeURIComponent(HUMAN_CONTACT_MESSAGE)}`;
 
 const processingFailureMessage = (error, fallback) =>
-  error?.code === 'BRUDAM_UNAVAILABLE' ? BRUDAM_UNAVAILABLE_MESSAGE : fallback;
+  error?.code === 'BRUDAM_UNAVAILABLE' ? BRUDAM_UNAVAILABLE_MESSAGE
+    : error?.code === 'UNSUPPORTED_PROOF_IMAGE' ? error.message : fallback;
 
 const formatTimestamp = (epochSeconds) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -391,6 +392,7 @@ const processImage = async (image) => {
     }
 
     const media = await downloadMedia(image.mediaId);
+    validateProofImage(media.bytes);
     await imageStore.saveProofImage({
       messageId: image.messageId,
       bytes: media.bytes,
